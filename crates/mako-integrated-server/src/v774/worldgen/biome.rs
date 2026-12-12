@@ -8,16 +8,18 @@
 //!   decimals, for example -0.7799); the same integers are in cubiomes `tables/btree21wd.h`
 //!   (`btree21wd_param`, MIT), so they are read back with `round(v * 10000)`.
 //! - Distance: per parameter, how far the point lies outside the range (0 inside), squared and
-//!   summed; the entry with the smallest sum wins (cubiomes `biomenoise.c` `get_np_dist`). The
-//!   offset is a seventh term with target 0 (Minecraft Wiki "Biome source", multi_noise
-//!   parameters); every 1.21.11 overworld entry has offset 0, so it never changes a result.
-//! - Ties: cubiomes `get_resulting_node` walks the game's own search tree (dumped from a running
-//!   game, `tables/btree21wd.h`) depth first and only takes a strictly closer node, starting from
+//!   summed; the entry with the smallest sum wins (cubiomes `biomenoise.c` `get_np_dist`).
+//!   cubiomes has no offset term. Every 1.21.11 overworld entry has offset 0, so we keep it as a
+//!   seventh term with target 0, which is always 0 here; a report with other offsets would need
+//!   an oracle check first.
+//! - Ties: cubiomes `get_resulting_node` walks the game's own search tree (`tables/btree21wd.h`;
+//!   per its `docs/nptree_c.py` a dump from a debugger attached to the running game) depth
+//!   first and only takes a strictly closer node, starting from
 //!   the previous result when there is one. So on a tie the previous result stays if it is among
 //!   the closest, otherwise the closest entry met first in that depth-first order wins. Only that
 //!   order matters, not the shape of the tree. `biome_order.txt` holds it: for each report entry
 //!   its depth-first position in the cubiomes tree, matched by the six ranges (made with
-//!   cubiomes e61f905; checked against cubiomes on tie points by `tests::lookup_matches_cubiomes`
+//!   cubiomes e61f905; checked against cubiomes on tie points by `biome_lookup_matches_cubiomes`
 //!   in the difftest crate).
 //!
 //! The search tree here is our own: entries in that order, grouped six at a time, then the groups
@@ -300,11 +302,6 @@ impl BiomeTable {
         self.biome[self.search_entry(p, last) as usize]
     }
 
-    /// The biome of entry `e` (search order).
-    pub fn entry_biome(&self, e: u32) -> u16 {
-        self.biome[e as usize]
-    }
-
     /// Slow reference: every entry, the closest first in search order. For tests.
     pub fn search_brute(&self, p: &ClimatePoint) -> u16 {
         let mut best = (u64::MAX, 0usize);
@@ -317,8 +314,8 @@ impl BiomeTable {
         self.biome[best.1]
     }
 
-    /// Whether more than one biome is at the smallest distance from `p` (a tie the order decides).
-    pub fn is_tie(&self, p: &ClimatePoint) -> bool {
+    /// Every biome at the smallest distance from `p`, in search order (slow; for reports).
+    pub fn closest_biomes(&self, p: &ClimatePoint) -> Vec<u16> {
         let mut best = u64::MAX;
         let mut biomes: Vec<u16> = Vec::new();
         for e in 0..self.biome.len() {
@@ -331,7 +328,12 @@ impl BiomeTable {
                 biomes.push(self.biome[e]);
             }
         }
-        biomes.len() > 1
+        biomes
+    }
+
+    /// Whether more than one biome is at the smallest distance from `p` (a tie the order decides).
+    pub fn is_tie(&self, p: &ClimatePoint) -> bool {
+        self.closest_biomes(p).len() > 1
     }
 }
 

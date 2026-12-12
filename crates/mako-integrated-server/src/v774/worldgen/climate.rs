@@ -134,6 +134,21 @@ impl BiomeSource {
         )
     }
 
+    /// The six router values at quart cell (qx, qy, qz) before quantizing (for reports).
+    pub fn climate_raw(&self, be: &mut BiomeEval, qx: i32, qy: i32, qz: i32) -> [f64; 6] {
+        let e = &mut be.eval;
+        e.mode = Mode::Direct;
+        e.start_chunk((qx << 2) & !15, (qz << 2) & !15);
+        let mut p = [0.0; 6];
+        for (k, v) in p.iter_mut().enumerate() {
+            e.next_point();
+            *v = self
+                .program
+                .eval(self.roots[k], e, qx << 2, qy << 2, qz << 2);
+        }
+        p
+    }
+
     /// The quantized climate at quart cell (qx, qy, qz), with offset 0.
     pub fn climate(&self, be: &mut BiomeEval, qx: i32, qy: i32, qz: i32) -> ClimatePoint {
         let e = &mut be.eval;
@@ -154,19 +169,28 @@ impl BiomeSource {
 
     /// Biomes of chunk (cx, cz): `sections() * 64` values, section by section from the bottom,
     /// inside a section index `(y << 4) | (z << 2) | x` in quart cells.
+    ///
+    /// The lookups run section by section from the bottom, and inside a section X outermost,
+    /// then Y, then Z, carrying the previous result from cell to cell. On an exact tie the
+    /// previous result stays (see [`BiomeTable::search_entry`]), so this order matters. Measured
+    /// with the oracle, stage B0 (run 49039034878, normal preset, seeds 0, 1, -1, mako and
+    /// 7489375462958107353, about 1,000 tie cells): only this order of the 13 tried matches every
+    /// cell. Whole columns first leaves up to 383 cells per seed wrong, Y then X then Z 3, Z
+    /// before X up to 384. Keeping the previous result from the last chunk or starting fresh
+    /// per chunk made no difference.
     pub fn fill_chunk(&self, be: &mut BiomeEval, cx: i32, cz: i32, out: &mut [u16]) {
         let cells_y = self.sections * 4;
         debug_assert_eq!(out.len(), cells_y * 16);
         let qy0 = self.min_section * 4;
-        let mut column = std::mem::take(&mut be.column);
-        column.clear();
-        column.resize(cells_y, [0; PARAMETERS]);
+        let mut points = std::mem::take(&mut be.column);
+        points.clear();
+        points.resize(cells_y * 16, [0; PARAMETERS]);
         let e = &mut be.eval;
         e.mode = Mode::Direct;
         e.start_chunk(cx << 4, cz << 4);
-        for qz in 0..4 {
-            for qx in 0..4 {
-                let (x, z) = ((cx << 2) + qx, (cz << 2) + qz);
+        for qz in 0..4usize {
+            for qx in 0..4usize {
+                let (x, z) = ((cx << 2) + qx as i32, (cz << 2) + qz as i32);
                 // Climate values that do not read Y once per column.
                 let mut flat = [0i64; 6];
                 for (k, v) in flat.iter_mut().enumerate() {
@@ -174,24 +198,30 @@ impl BiomeSource {
                         *v = self.value(e, k, x, qy0, z);
                     }
                 }
-                for (j, p) in column.iter_mut().enumerate() {
-                    let y = qy0 + j as i32;
+                for j in 0..cells_y {
+                    let p = &mut points[(j >> 2) * 64 + ((j & 3) << 4) + (qz << 2) + qx];
                     for k in 0..6 {
                         p[k] = if self.reads_y[k] {
-                            self.value(e, k, x, y, z)
+                            self.value(e, k, x, qy0 + j as i32, z)
                         } else {
                             flat[k]
                         };
                     }
                     p[6] = 0;
                 }
-                for (j, p) in column.iter().enumerate() {
-                    let i = (j >> 2) * 64 + ((j & 3) << 4) + ((qz as usize) << 2) + qx as usize;
-                    out[i] = self.table.search(p, &mut be.last);
+            }
+        }
+        for section in 0..self.sections {
+            for qx in 0..4 {
+                for qy in 0..4 {
+                    for qz in 0..4 {
+                        let i = section * 64 + (qy << 4) + (qz << 2) + qx;
+                        out[i] = self.table.search(&points[i], &mut be.last);
+                    }
                 }
             }
         }
-        be.column = column;
+        be.column = points;
     }
 }
 
