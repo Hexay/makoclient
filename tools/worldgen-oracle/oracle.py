@@ -36,7 +36,7 @@ MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 MIN_SECTION = -4
 SECTIONS = 24
 # S0: terrain shape only. P_*: probes on top of S0 that isolate one part of the density.
-STAGES = ("S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "FULL")
+STAGES = ("S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "P_SC2", "FULL")
 # The cave branch is a range_choice on sloped_cheese (overworld/ or overworld_amplified/, ...).
 SLOPED_SUFFIX = "/sloped_cheese"
 # World preset -> noise settings file it uses.
@@ -69,6 +69,9 @@ def strip_caves(node, caves=True, noodles=True):
                 return node["when_in_range"]
             if caves == "out":
                 return node["when_out_of_range"]
+            if caves == "sc2":
+                # Surface where sloped_cheese = 2: checks it far from 0, where the cave side reads it.
+                return {"type": "minecraft:add", "argument1": sloped, "argument2": -2.0}
             return sloped
         out = {k: strip_caves(v, caves, noodles) for k, v in node.items()}
         if (
@@ -148,8 +151,8 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
             router = settings["noise_router"]
             router["final_density"] = strip_caves(
                 router["final_density"],
-                caves={"P_NONOODLE": False, "P_CAVE_IN": "in", "P_CAVE_OUT": "out"}.get(stage, True),
-                noodles=stage not in ("P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT"),
+                caves={"P_NONOODLE": False, "P_CAVE_IN": "in", "P_CAVE_OUT": "out", "P_SC2": "sc2"}.get(stage, True),
+                noodles=stage not in ("P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "P_SC2"),
             )
         if stage == "P_3DRAW":
             # The blended noise at every block (no cells), plus a falling line: the surface shows
