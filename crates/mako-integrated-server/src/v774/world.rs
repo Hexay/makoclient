@@ -514,6 +514,49 @@ impl ServerWorld {
     }
 }
 
+/// Biomes of one chunk column for [`encode_chunk_with_biomes`].
+#[derive(Debug, Clone, Copy)]
+pub struct ChunkBiomes<'a> {
+    /// 64 biome registry ids per section from the bottom; inside a section the index is
+    /// `(y << 4) | (z << 2) | x` in quart cells.
+    pub ids: &'a [u16],
+    /// Entries in the biome registry sent at configuration.
+    pub registry_len: usize,
+}
+
+/// Indirect biome palettes use 1 to 3 bits; more distinct biomes in a section go direct with
+/// enough bits for the whole registry (Minecraft Wiki "Chunk format", paletted containers).
+const MAX_INDIRECT_BIOME_BITS: u8 = 3;
+
+fn write_biome_container(out: &mut Vec<u8>, ids: &[u16], registry_len: usize) {
+    let first = ids[0];
+    if ids.iter().all(|&b| b == first) {
+        write_u8(out, 0);
+        write_var_int(out, i32::from(first));
+        return;
+    }
+    let mut palette: Vec<u16> = Vec::with_capacity(8);
+    for &b in ids {
+        if !palette.contains(&b) {
+            palette.push(b);
+        }
+    }
+    let bits = bits_for(palette.len() - 1);
+    if bits <= MAX_INDIRECT_BIOME_BITS {
+        write_u8(out, bits);
+        write_var_int(out, palette.len() as i32);
+        for &b in &palette {
+            write_var_int(out, i32::from(b));
+        }
+        let index = |b: &u16| palette.iter().position(|p| p == b).unwrap_or(0) as u64;
+        write_packed(out, bits, ids.iter().map(index), ids.len());
+    } else {
+        let bits = bits_for(registry_len.saturating_sub(1)).max(MAX_INDIRECT_BIOME_BITS + 1);
+        write_u8(out, bits);
+        write_packed(out, bits, ids.iter().map(|&b| u64::from(b)), ids.len());
+    }
+}
+
 pub fn encode_chunk(
     dimension: Dimension,
     cx: i32,
@@ -521,14 +564,31 @@ pub fn encode_chunk(
     sections: &[Section],
     opacity: &dyn Fn(BlockState) -> u8,
 ) -> ChunkData {
+    encode_chunk_with_biomes(dimension, cx, cz, sections, None, opacity)
+}
+
+/// [`encode_chunk`] with per-section biomes (otherwise every section is biome 0).
+pub fn encode_chunk_with_biomes(
+    dimension: Dimension,
+    cx: i32,
+    cz: i32,
+    sections: &[Section],
+    biomes: Option<ChunkBiomes<'_>>,
+    opacity: &dyn Fn(BlockState) -> u8,
+) -> ChunkData {
     let mut data = Vec::new();
-    for section in sections {
+    for (index, section) in sections.iter().enumerate() {
         let mut blocks = Vec::new();
         let non_air = write_block_container(&mut blocks, section);
         write_i16(&mut data, non_air);
         data.extend_from_slice(&blocks);
-        write_u8(&mut data, 0);
-        write_var_int(&mut data, 0);
+        match biomes.and_then(|b| Some((b.ids.get(index * 64..index * 64 + 64)?, b))) {
+            Some((ids, b)) => write_biome_container(&mut data, ids, b.registry_len),
+            None => {
+                write_u8(&mut data, 0);
+                write_var_int(&mut data, 0);
+            }
+        }
     }
     let tops = column_tops(dimension, sections);
     let surface = heightmap(dimension, &tops);
@@ -657,6 +717,38 @@ mod tests {
         assert_eq!(client.block(47, -61, -33), Some(blocks.grass));
         assert_eq!(client.block(40, -60, -40), Some(AIR));
         assert_eq!(client.block(40, 300, -40), Some(AIR));
+    }
+
+    #[test]
+    fn biomes_reach_the_client_world() {
+        let sections = vec![Section::Uniform(AIR); Dimension::OVERWORLD.sections()];
+        let mut ids = vec![7u16; sections.len() * 64];
+        // Section 1: two biomes (indirect); section 2: 20 biomes (direct).
+        for (j, id) in ids[64..128].iter_mut().enumerate() {
+            *id = if j % 2 == 0 { 3 } else { 9 };
+        }
+        for (j, id) in ids[128..192].iter_mut().enumerate() {
+            *id = 30 + (j % 20) as u16;
+        }
+        let biomes = ChunkBiomes {
+            ids: &ids,
+            registry_len: 54,
+        };
+        let packet =
+            encode_chunk_with_biomes(Dimension::OVERWORLD, 1, -2, &sections, Some(biomes), &|_| 0);
+        let mut client = World::new(Dimension::OVERWORLD);
+        client.load_chunk(&packet).unwrap();
+        let (x0, z0) = (16, -32);
+        for s in 0..3 {
+            for j in 0..64usize {
+                let (qx, qy, qz) = (j & 3, j >> 4, (j >> 2) & 3);
+                let x = x0 + qx as i32 * 4 + 1;
+                let y = -64 + s * 16 + qy as i32 * 4 + 2;
+                let z = z0 + qz as i32 * 4 + 3;
+                let want = u32::from(ids[s as usize * 64 + j]);
+                assert_eq!(client.biome(x, y, z), Some(want), "section {s} cell {j}");
+            }
+        }
     }
 
     #[test]

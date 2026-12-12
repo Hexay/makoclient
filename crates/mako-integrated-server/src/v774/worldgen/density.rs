@@ -722,6 +722,11 @@ impl Program {
         }
     }
 
+    /// Whether node `id` can change with Y.
+    pub fn reads_y(&self, id: NodeId) -> bool {
+        self.depends_on_y()[id as usize]
+    }
+
     pub fn noise_count(&self) -> usize {
         self.noises.len()
     }

@@ -43,6 +43,13 @@ pub fn overworld_dimension_type(dimension: Dimension) -> Nbt {
 }
 
 pub fn registries(dimension: Dimension) -> Vec<Registry> {
+    registries_with_biomes(dimension, &["minecraft:plains".to_owned()])
+}
+
+/// The registries with the given biomes, in order: a chunk's biome id `i` is `biomes[i]`. The
+/// vanilla generator (`worldgen::BiomeSource::names`) passes its sorted biome list. Entries carry
+/// no data; the client takes them from the known `minecraft:core` pack.
+pub fn registries_with_biomes(dimension: Dimension, biomes: &[String]) -> Vec<Registry> {
     vec![
         Registry {
             id: REGISTRY_DIMENSION_TYPE.into(),
@@ -53,10 +60,13 @@ pub fn registries(dimension: Dimension) -> Vec<Registry> {
         },
         Registry {
             id: REGISTRY_BIOME.into(),
-            entries: vec![RegistryEntry {
-                id: "minecraft:plains".into(),
-                data: None,
-            }],
+            entries: biomes
+                .iter()
+                .map(|id| RegistryEntry {
+                    id: id.clone(),
+                    data: None,
+                })
+                .collect(),
         },
         Registry {
             id: REGISTRY_ENTITY_TYPE.into(),

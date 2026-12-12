@@ -16,7 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use mako_integrated_server::v774::worldgen::{
-    AIR, BlendedSeed, FLUID, LAVA, Options, SOLID, ShapeGenerator, WorldgenData, seed_from_text,
+    AIR, BiomeEval, BiomeSource, BiomeTable, BlendedSeed, FLUID, LAVA, Options, SOLID,
+    ShapeGenerator, WorldgenData, seed_from_text,
 };
 use sha2::{Digest, Sha256};
 
@@ -318,7 +319,11 @@ fn terrain_shape_matches_vanilla() {
             .filter(|p| p.to_string_lossy().ends_with(".blocks.gz"))
             .collect();
         files.sort();
-        assert!(!files.is_empty(), "no .blocks.gz in {dir}");
+        if files.is_empty() {
+            // A biome-only run (stage B0); `biomes_match_vanilla` compares it.
+            eprintln!("no .blocks.gz in {dir}; nothing to compare for the terrain shape");
+            return;
+        }
         for file in files {
             let golden = read_golden(&file);
             let seed = seed_from_text(&golden.seed_text).unwrap_or(0);
@@ -539,5 +544,223 @@ fn terrain_shape_speed() {
         corners.as_secs_f64() * 1000.0 / f64::from(n),
         blocks.as_secs_f64() * 1000.0 / f64::from(n),
         256.0 / all
+    );
+}
+
+// ---------------------------------------------------------------- biomes (stage B0)
+
+const TESTDATA: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../mako-integrated-server/src/v774/worldgen/testdata/"
+);
+
+/// The overworld biome parameter list from the data generator (`MAKO_WORLDGEN_BIOME_PARAMS`).
+fn biome_table() -> Option<BiomeTable> {
+    let path = std::env::var("MAKO_WORLDGEN_BIOME_PARAMS").ok()?;
+    let text = std::fs::read_to_string(&path).expect("biome parameter report");
+    let table = BiomeTable::from_report(&text).expect("biome parameter report");
+    assert!(
+        table.known_order,
+        "biome_order.txt does not match {path}; ties would follow report order"
+    );
+    Some(table)
+}
+
+/// cubiomes knows the 1.21.4 table, where 20 entries that are pale garden in 1.21.11 were dark
+/// forest (same ranges, other biome). Those are the only allowed differences.
+fn same_biome(cubiomes: &str, ours: &str) -> bool {
+    let ours = ours.trim_start_matches("minecraft:");
+    cubiomes == ours || (cubiomes == "dark_forest" && ours == "pale_garden")
+}
+
+/// Lookups in climate space against cubiomes `climateToBiome` (no previous result), many of them
+/// exact ties between neighbouring entries.
+#[test]
+fn biome_lookup_matches_cubiomes() {
+    let Some(table) = biome_table() else {
+        eprintln!("MAKO_WORLDGEN_BIOME_PARAMS not set; skipping");
+        return;
+    };
+    let text = std::fs::read_to_string(format!("{TESTDATA}cubiomes_lookup.txt")).expect("table");
+    let mut rows = 0;
+    let mut ties = 0;
+    for line in text.lines().filter(|l| !l.starts_with('#')) {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        let mut p = [0i64; 7];
+        for (k, v) in p.iter_mut().take(6).enumerate() {
+            *v = f[k].parse().expect("number");
+        }
+        let ours = &table.names()[usize::from(table.search(&p, &mut None))];
+        assert!(same_biome(f[6], ours), "{line}: ours {ours}");
+        assert_eq!(
+            table.search(&p, &mut None),
+            table.search_brute(&p),
+            "{line}"
+        );
+        ties += usize::from(table.is_tie(&p));
+        rows += 1;
+    }
+    assert_eq!(rows, 400);
+    println!("biome lookup: {rows} points match cubiomes, {ties} of them ties");
+}
+
+/// Climate values and biomes at quart cells against cubiomes `sampleBiomeNoise`.
+#[test]
+fn climate_matches_cubiomes() {
+    let (Ok(jar), Some(table)) = (std::env::var("MAKO_WORLDGEN_JAR"), biome_table()) else {
+        eprintln!("MAKO_WORLDGEN_JAR or MAKO_WORLDGEN_BIOME_PARAMS not set; skipping");
+        return;
+    };
+    let data = WorldgenData::from_jar(Path::new(&jar)).expect("worldgen data from the jar");
+    let text = std::fs::read_to_string(format!("{TESTDATA}cubiomes_biomes.txt")).expect("table");
+    let mut sources: BTreeMap<(i64, bool), (BiomeSource, BiomeEval)> = BTreeMap::new();
+    let mut rows = 0;
+    let mut depth_off_by_one = 0;
+    for line in text.lines().filter(|l| !l.starts_with('#')) {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        let n: Vec<i64> = f[..11].iter().map(|v| v.parse().expect("number")).collect();
+        let (seed, large) = (n[0], n[1] == 1);
+        let (source, be) = sources.entry((seed, large)).or_insert_with(|| {
+            let settings = if large {
+                "minecraft:large_biomes"
+            } else {
+                "minecraft:overworld"
+            };
+            let s = BiomeSource::new(&data, settings, seed, table.clone()).expect("biome source");
+            let be = s.new_eval();
+            (s, be)
+        });
+        let (x, y, z) = (n[2] as i32, n[3] as i32, n[4] as i32);
+        let p = source.climate(be, x, y, z);
+        // The five noise values are bit-exact. cubiomes computes depth with its own formula
+        // (`1 - 4y/128 - 83/160 + offset`, in another order than the router's
+        // `y_clamped_gradient` + `offset`), so its last float bit, and once in a while the
+        // quantized value, can differ by one; the oracle (stage B0) decides those.
+        let five = [0, 1, 2, 3, 5];
+        assert!(
+            five.iter().all(|&k| p[k] == n[5 + k]),
+            "{line}: climate {:?}",
+            &p[..6]
+        );
+        if p[4] != n[9] {
+            assert!((p[4] - n[9]).abs() <= 1, "{line}: depth {}", p[4]);
+            depth_off_by_one += 1;
+            rows += 1;
+            continue;
+        }
+        let ours = &source.names()[usize::from(source.table().search(&p, &mut None))];
+        assert!(same_biome(f[11], ours), "{line}: ours {ours}");
+        rows += 1;
+    }
+    assert_eq!(rows, 192);
+    assert!(
+        depth_off_by_one <= 4,
+        "{depth_off_by_one} depths off by one"
+    );
+    println!("climate: {rows} cells match cubiomes ({depth_off_by_one} depths off by one)");
+}
+
+/// Biomes per quart cell against the vanilla server's region files (oracle stage B0).
+#[test]
+fn biomes_match_vanilla() {
+    let (Ok(jar), Ok(dir)) = (
+        std::env::var("MAKO_WORLDGEN_JAR"),
+        std::env::var("MAKO_WORLDGEN_GOLDEN"),
+    ) else {
+        eprintln!("MAKO_WORLDGEN_JAR or MAKO_WORLDGEN_GOLDEN not set; skipping");
+        return;
+    };
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .expect("golden dir")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let s = p.to_string_lossy();
+            s.ends_with(".biomes.gz") && (s.contains("-B0.") || s.contains("-B0-"))
+        })
+        .collect();
+    files.sort();
+    if files.is_empty() {
+        eprintln!("no B0 .biomes.gz in {dir}; skipping");
+        return;
+    }
+    let table = biome_table().expect("MAKO_WORLDGEN_BIOME_PARAMS must be set for stage B0");
+    let data = WorldgenData::from_jar(Path::new(&jar)).expect("worldgen data from the jar");
+    let mut report = String::new();
+    let mut worst = 100.0f64;
+    for file in files {
+        // Same layout as the block files: header line, then one byte per cell.
+        let golden = read_golden(&file);
+        let seed = seed_from_text(&golden.seed_text).unwrap_or(0);
+        let settings = match golden.preset.as_str() {
+            "normal" => "minecraft:overworld".to_owned(),
+            other => format!("minecraft:{other}"),
+        };
+        let source = BiomeSource::new(&data, &settings, seed, table.clone()).expect("source");
+        assert_eq!(
+            source.sections(),
+            golden.sections,
+            "height differs from the oracle"
+        );
+        assert_eq!(source.min_section(), golden.min_section);
+        let per_chunk = golden.sections * 64;
+        let mut be = source.new_eval();
+        let mut probe = source.new_eval();
+        let mut ours = vec![0u16; per_chunk];
+        let (mut wrong, mut wrong_ties, mut wrong_nocache) = (0u64, 0u64, 0u64);
+        let mut first = Vec::new();
+        let start = std::time::Instant::now();
+        for (i, &(cx, cz)) in golden.chunks.iter().enumerate() {
+            source.fill_chunk(&mut be, cx, cz, &mut ours);
+            let theirs = &golden.blocks[i * per_chunk..(i + 1) * per_chunk];
+            for (k, (&o, &t)) in ours.iter().zip(theirs).enumerate() {
+                let want = &golden.palette[usize::from(t)];
+                let got = &source.names()[usize::from(o)];
+                let j = k % 64;
+                let qx = cx * 4 + (j & 3) as i32;
+                let qz = cz * 4 + ((j >> 2) & 3) as i32;
+                let qy = (golden.min_section + (k / 64) as i32) * 4 + (j >> 4) as i32;
+                let p = source.climate(&mut probe, qx, qy, qz);
+                let nocache = &source.names()[usize::from(source.table().search(&p, &mut None))];
+                if nocache != want {
+                    wrong_nocache += 1;
+                }
+                if want != got {
+                    wrong += 1;
+                    let tie = source.table().is_tie(&p);
+                    wrong_ties += u64::from(tie);
+                    if first.len() < 20 {
+                        first.push(format!(
+                            "    quart ({qx}, {qy}, {qz}) vanilla {want} ours {got}{} climate {:?}",
+                            if tie { " (tie)" } else { "" },
+                            &p[..6]
+                        ));
+                    }
+                }
+            }
+        }
+        let cells = (golden.chunks.len() * per_chunk) as u64;
+        let ok = pct(cells - wrong, cells);
+        worst = worst.min(ok);
+        let _ = writeln!(
+            report,
+            "biomes seed {} ({seed}) preset {}: cells {ok:.4} % match ({wrong} wrong of {cells}, {wrong_ties} of them ties; {wrong_nocache} wrong without the previous result) in {:.2} s",
+            golden.seed_text,
+            golden.preset,
+            start.elapsed().as_secs_f64()
+        );
+        for line in first {
+            let _ = writeln!(report, "{line}");
+        }
+    }
+    println!("{report}");
+    if let Ok(path) = std::env::var("MAKO_WORLDGEN_REPORT") {
+        let path = Path::new(&path).with_file_name("biome-report.txt");
+        let _ = std::fs::write(path, &report);
+    }
+    let floor = ratchet("B0");
+    assert!(
+        worst >= floor,
+        "biome cells {worst:.4} % fell below the ratchet {floor:.4} %"
     );
 }

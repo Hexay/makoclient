@@ -20,8 +20,8 @@ on:
         description: Seeds (space separated; text seeds use the Java string hash)
         default: 0 1 -1 mako 7489375462958107353
       stages:
-        description: Stage data packs (space separated; S0, P_NOCAVE, P_NO3D, P_3D, P_3DRAW, FULL)
-        default: S0
+        description: Stage data packs (space separated; B0 biomes, S0, P_NOCAVE, P_NO3D, P_3D, P_3DRAW, FULL)
+        default: B0 S0
       runs:
         description: JSON list of {preset, center, radius}; one job each
         default: '[{"preset":"normal","center":"0 0","radius":16}]'
@@ -57,7 +57,7 @@ jobs:
       - name: Golden worlds from the vanilla server
         env:
           SEEDS: ${{ inputs.seeds || '0 mako 7489375462958107353' }}
-          STAGES: ${{ inputs.stages || 'S0 P_NOCAVE P_NO3D P_3D P_3DLOW' }}
+          STAGES: ${{ inputs.stages || 'B0 S0 P_NOCAVE P_NO3D P_3D P_3DLOW' }}
           PRESET: ${{ matrix.run.preset }}
           CENTER: ${{ matrix.run.center }}
           RADIUS: ${{ matrix.run.radius }}
@@ -68,7 +68,10 @@ jobs:
           read -r -a seeds <<< "$SEEDS"
           read -r -a stages <<< "$STAGES"
           read -r -a center <<< "$CENTER"
-          python3 -I tools/worldgen-oracle/oracle.py --work "$RUNNER_TEMP/wg" --out golden \
+          # B0 needs the biome parameter list from the jar's data generator (never committed).
+          reports=()
+          case " $STAGES " in *" B0 "*) reports=(--reports "$RUNNER_TEMP/wg/generated") ;; esac
+          python3 -I tools/worldgen-oracle/oracle.py --work "$RUNNER_TEMP/wg" --out golden "${reports[@]}" \
             --stages "${stages[@]}" --radius "$RADIUS" --center "${center[@]}" --preset "$PRESET" \
             --seeds "${seeds[@]}"
           ls -la golden
@@ -91,6 +94,7 @@ jobs:
           MAKO_WORLDGEN_JAR: ${{ runner.temp }}/wg/client-1.21.11.jar
           MAKO_WORLDGEN_GOLDEN: ${{ github.workspace }}/golden
           MAKO_WORLDGEN_BLEND: ${{ inputs.blend || 'terrain' }}
+          MAKO_WORLDGEN_BIOME_PARAMS: ${{ runner.temp }}/wg/generated/reports/biome_parameters/minecraft/overworld.json
           MAKO_WORLDGEN_REPORT: ${{ github.workspace }}/golden/report.txt
         run: cargo test --release -p mako-difftest --test worldgen_1211 -- --nocapture
       - uses: actions/upload-artifact@v7
@@ -99,6 +103,7 @@ jobs:
           name: worldgen-report-${{ steps.name.outputs.suffix }}
           path: |
             golden/report.txt
+            golden/biome-report.txt
             golden/*.hashes
             golden/*.server.log
           retention-days: 30

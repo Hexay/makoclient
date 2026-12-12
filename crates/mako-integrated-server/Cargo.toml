@@ -18,6 +18,7 @@ mako-world-v774.workspace = true
 rkyv = { version = "0.8", features = ["bytecheck"] }
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11"
 thiserror.workspace = true
 zip.workspace = true
 

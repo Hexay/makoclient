@@ -8,6 +8,11 @@ server, force-loads a square of chunks, saves, stops, and reads the region files
 Outputs per seed and stage, in OUT:
   <seed>-<stage>.blocks.gz  header line (JSON) + 24 * 4096 palette indices per chunk (CI only)
   <seed>-<stage>.hashes     one 64-bit hash per section (small; may be committed)
+  <seed>-<stage>.biomes.gz  header line (JSON) + 24 * 64 biome palette indices per chunk (CI only)
+
+Stage B0 keeps the vanilla multi-noise biome source (every other stage pins one biome) and writes
+only the biomes. --reports DIR also runs the server jar's data generator (`--reports`), which
+writes reports/biome_parameters/minecraft/overworld.json there; that file is never committed.
 
 Usage: oracle.py --work DIR --out DIR [--seeds 0 1 -1 mako] [--stages S0 P_NOCAVE] [--radius 8]
        [--center CX CZ] [--preset normal|large_biomes|amplified]
@@ -36,7 +41,7 @@ MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 MIN_SECTION = -4
 SECTIONS = 24
 # S0: terrain shape only. P_*: probes on top of S0 that isolate one part of the density.
-STAGES = ("S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "P_SC2", "P_3DLOW", "FULL")
+STAGES = ("B0", "S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "P_SC2", "P_3DLOW", "FULL")
 # The cave branch is a range_choice on sloped_cheese (overworld/ or overworld_amplified/, ...).
 SLOPED_SUFFIX = "/sloped_cheese"
 # World preset -> noise settings file it uses.
@@ -201,15 +206,17 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
         files[settings_file] = settings
         # One fixed biome: frozen oceans otherwise get icebergs (packed ice, snow) from a built-in
         # surface step that the surface rule does not control (seen at chunk 12000, -9000 in run
-        # 48788881170). Biomes do not feed the noise router, so the shape is unchanged.
-        preset_file = f"data/minecraft/worldgen/world_preset/{preset}.json"
-        world_preset = json.loads(jar.read(preset_file))
-        overworld = world_preset["dimensions"]["minecraft:overworld"]
-        overworld["generator"]["biome_source"] = {
-            "type": "minecraft:fixed",
-            "biome": "minecraft:plains",
-        }
-        files[preset_file] = world_preset
+        # 48788881170). Biomes do not feed the noise router, so the shape is unchanged. B0 checks
+        # the biomes themselves, so it keeps the vanilla multi-noise source.
+        if stage != "B0":
+            preset_file = f"data/minecraft/worldgen/world_preset/{preset}.json"
+            world_preset = json.loads(jar.read(preset_file))
+            overworld = world_preset["dimensions"]["minecraft:overworld"]
+            overworld["generator"]["biome_source"] = {
+                "type": "minecraft:fixed",
+                "biome": "minecraft:plains",
+            }
+            files[preset_file] = world_preset
         shape_files = dict(files)
         for name in jar.namelist():
             if name.startswith("data/minecraft/worldgen/biome/") and name.endswith(".json"):
@@ -286,6 +293,29 @@ class Server:
         except Exception:
             self.proc.kill()
         self.log.close()
+
+
+def run_reports(server_jar, dest):
+    """Runs the jar's data generator (`net.minecraft.data.Main --reports`, started through the
+    bundler) and leaves the reports in dest/reports. Running the jar reads no game code."""
+    os.makedirs(dest, exist_ok=True)
+    subprocess.run(
+        [
+            "java",
+            "-DbundlerMainClass=net.minecraft.data.Main",
+            "-jar",
+            os.path.abspath(server_jar),
+            "--reports",
+            "--output",
+            os.path.abspath(dest),
+        ],
+        cwd=dest,
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
+    path = os.path.join(dest, "reports", "biome_parameters", "minecraft", "overworld.json")
+    if not os.path.exists(path):
+        raise SystemExit(f"data generator wrote no {path}")
 
 
 def run_world(server_jar, client_jar, seed, stage, chunks, root, export, preset):
@@ -468,6 +498,60 @@ def section_indices(section):
     return out[:4096], palette
 
 
+def section_biomes(section):
+    """64 biome ids of one section (y, z, x order of quart cells). The palette holds biome ids;
+    `data` packs indices with the fewest bits that hold the largest index, and an entry never
+    spans two longs (Minecraft Wiki "Chunk format")."""
+    biomes = section.get("biomes") or {}
+    palette = biomes.get("palette", ["minecraft:plains"])
+    data = biomes.get("data")
+    if len(palette) == 1 or not data:
+        return [palette[0]] * 64
+    bits = max(1, (len(palette) - 1).bit_length())
+    per = 64 // bits
+    if len(data) != (64 + per - 1) // per:
+        raise SystemExit(f"biome data has {len(data)} longs for {len(palette)} entries")
+    mask = (1 << bits) - 1
+    out = []
+    for word in data:
+        for k in range(per):
+            out.append(palette[(word >> (k * bits)) & mask])
+    return out[:64]
+
+
+def dump_biomes(chunks, seed, stage, want, out, name, preset):
+    names = {}
+    order = []
+    body = bytearray()
+    for cx, cz in want:
+        by_y = {s["Y"]: s for s in chunks[(cx, cz)].get("sections", [])}
+        for sy in range(MIN_SECTION, MIN_SECTION + SECTIONS):
+            section = by_y.get(sy)
+            cells = section_biomes(section) if section is not None else ["minecraft:plains"] * 64
+            for b in cells:
+                if b not in names:
+                    names[b] = len(order)
+                    order.append(b)
+                body.append(names[b])
+    header = {
+        "version": "1.21.11",
+        "seed": seed,
+        "stage": stage,
+        "preset": preset,
+        "min_section": MIN_SECTION,
+        "sections": SECTIONS,
+        "chunks": want,
+        "palette": order,
+    }
+    with gzip.open(os.path.join(out, name) + ".biomes.gz", "wb", compresslevel=6) as f:
+        f.write((json.dumps(header) + "\n").encode())
+        f.write(bytes(body))
+    counts = {}
+    for b in body:
+        counts[order[b]] = counts.get(order[b], 0) + 1
+    print(f"  {seed} {stage}: biome cells {json.dumps(counts)}", flush=True)
+
+
 def section_hash(indices, palette):
     ids = [state_id(s) for s in palette]
     raw = struct.pack("<4096I", *(ids[i] for i in indices))
@@ -482,6 +566,9 @@ def dump(world, seed, stage, want, out, name, preset):
     missing = [c for c in want if c not in chunks]
     if missing:
         raise SystemExit(f"missing chunks: {missing[:5]}")
+    dump_biomes(chunks, seed, stage, want, out, name, preset)
+    if stage == "B0":
+        return
     palette = {}
     names = []
     body = io.BytesIO()
@@ -540,9 +627,12 @@ def main():
     ap.add_argument("--radius", type=int, default=8)
     ap.add_argument("--center", type=int, nargs=2, default=[0, 0], metavar=("CX", "CZ"))
     ap.add_argument("--preset", default="normal", choices=sorted(SETTINGS))
+    ap.add_argument("--reports", help="run the data generator and write its reports here")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     server_jar, client_jar = fetch_jars(args.version, args.work)
+    if args.reports:
+        run_reports(server_jar, args.reports)
     chunks = area(tuple(args.center), args.radius)
     suffix = "" if args.preset == "normal" else f"-{args.preset}"
     for stage in args.stages:
