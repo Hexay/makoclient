@@ -320,6 +320,9 @@ impl BlendedNoise {
 
         // y_min / y_amp is y / smear_scale_multiplier for every octave.
         let steps = (y / p.smear_scale_multiplier).floor();
+        // Below y 0 the smear ignores y_min and snaps the fraction alone. Oracle stage P_3DLOW
+        // (run 49033938339) is exact only this way; S0 and every other probe stay exact.
+        let ymin = |v: f64| if v < 0.0 { f64::INFINITY } else { v };
         let mut main = 0.0;
         let mut persist = 1.0;
         for octave in &self.main {
@@ -329,7 +332,7 @@ impl BlendedNoise {
                 dy,
                 wrap(z * xz_main * persist),
                 smear_main * persist,
-                dy,
+                ymin(dy),
                 steps,
             ) / persist;
             persist *= 0.5;
@@ -346,10 +349,10 @@ impl BlendedNoise {
             let sz = wrap(z * xz * persist);
             let amp = smear * persist;
             if need_min {
-                lo += self.min[i].sample_smeared(sx, sy, sz, amp, sy, steps) / persist;
+                lo += self.min[i].sample_smeared(sx, sy, sz, amp, ymin(sy), steps) / persist;
             }
             if need_max {
-                hi += self.max[i].sample_smeared(sx, sy, sz, amp, sy, steps) / persist;
+                hi += self.max[i].sample_smeared(sx, sy, sz, amp, ymin(sy), steps) / persist;
             }
             persist *= 0.5;
         }
