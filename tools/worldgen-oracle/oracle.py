@@ -36,7 +36,7 @@ MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 MIN_SECTION = -4
 SECTIONS = 24
 # S0: terrain shape only. P_*: probes on top of S0 that isolate one part of the density.
-STAGES = ("S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "FULL")
+STAGES = ("S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "FULL")
 # The cave branch is a range_choice on sloped_cheese (overworld/ or overworld_amplified/, ...).
 SLOPED_SUFFIX = "/sloped_cheese"
 # World preset -> noise settings file it uses.
@@ -52,22 +52,28 @@ def area(center, radius):
     ]
 
 
-def strip_caves(node):
-    """The overworld final density with the cave branch replaced by sloped_cheese and no noodles."""
+def strip_caves(node, caves=True, noodles=True):
+    """The overworld final density with the cave branch replaced by sloped_cheese (`caves`) and
+    the noodle term replaced by 1.0 (`noodles`). P_NONOODLE and P_NOODLE strip one of the two."""
     if isinstance(node, dict):
         sloped = node.get("input")
         if (
-            node.get("type") == "minecraft:range_choice"
+            caves
+            and node.get("type") == "minecraft:range_choice"
             and isinstance(sloped, str)
             and sloped.endswith(SLOPED_SUFFIX)
         ):
             return sloped
-        out = {k: strip_caves(v) for k, v in node.items()}
-        if out.get("type") == "minecraft:min" and out.get("argument2") == "minecraft:overworld/caves/noodle":
+        out = {k: strip_caves(v, caves, noodles) for k, v in node.items()}
+        if (
+            noodles
+            and out.get("type") == "minecraft:min"
+            and out.get("argument2") == "minecraft:overworld/caves/noodle"
+        ):
             out["argument2"] = 1.0
         return out
     if isinstance(node, list):
-        return [strip_caves(v) for v in node]
+        return [strip_caves(v, caves, noodles) for v in node]
     return node
 
 
@@ -134,7 +140,11 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
         df = "data/minecraft/worldgen/density_function/"
         if stage != "S0":
             router = settings["noise_router"]
-            router["final_density"] = strip_caves(router["final_density"])
+            router["final_density"] = strip_caves(
+                router["final_density"],
+                caves=stage != "P_NONOODLE",
+                noodles=stage != "P_NOODLE",
+            )
         if stage == "P_3DRAW":
             # The blended noise at every block (no cells), plus a falling line: the surface shows
             # where the noise equals the line.
