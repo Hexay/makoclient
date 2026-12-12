@@ -36,7 +36,7 @@ MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 MIN_SECTION = -4
 SECTIONS = 24
 # S0: terrain shape only. P_*: probes on top of S0 that isolate one part of the density.
-STAGES = ("S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "P_SC2", "FULL")
+STAGES = ("S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "P_SC2", "P_3DLOW", "FULL")
 # The cave branch is a range_choice on sloped_cheese (overworld/ or overworld_amplified/, ...).
 SLOPED_SUFFIX = "/sloped_cheese"
 # World preset -> noise settings file it uses.
@@ -170,6 +170,21 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
             }
         if stage == "P_NO3D":
             files[df + "overworld/base_3d_noise.json"] = 0.0
+        if stage == "P_3DLOW":
+            # As P_3D, but the line falls from 1.5 at y -64 to -1.5 at y 0, so the surface (and the
+            # blended noise it checks) lies below y 0, where P_3D never looks.
+            folder = "overworld_amplified" if preset == "amplified" else "overworld"
+            files[df + f"{folder}/sloped_cheese.json"] = {
+                "type": "minecraft:add",
+                "argument1": "minecraft:overworld/base_3d_noise",
+                "argument2": {
+                    "type": "minecraft:y_clamped_gradient",
+                    "from_y": -64,
+                    "to_y": 0,
+                    "from_value": 1.5,
+                    "to_value": -1.5,
+                },
+            }
         if stage == "P_3D":
             folder = "overworld_amplified" if preset == "amplified" else "overworld"
             files[df + f"{folder}/sloped_cheese.json"] = {
