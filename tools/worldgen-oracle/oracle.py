@@ -36,7 +36,7 @@ MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 MIN_SECTION = -4
 SECTIONS = 24
 # S0: terrain shape only. P_*: probes on top of S0 that isolate one part of the density.
-STAGES = ("S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "FULL")
+STAGES = ("S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "FULL")
 # The cave branch is a range_choice on sloped_cheese (overworld/ or overworld_amplified/, ...).
 SLOPED_SUFFIX = "/sloped_cheese"
 # World preset -> noise settings file it uses.
@@ -53,8 +53,10 @@ def area(center, radius):
 
 
 def strip_caves(node, caves=True, noodles=True):
-    """The overworld final density with the cave branch replaced by sloped_cheese (`caves`) and
-    the noodle term replaced by 1.0 (`noodles`). P_NONOODLE and P_NOODLE strip one of the two."""
+    """The overworld final density with the cave branch replaced (`caves`) and the noodle term
+    replaced by 1.0 (`noodles`). `caves` True puts sloped_cheese in place of the branch;
+    "in" / "out" keep only its when_in_range / when_out_of_range side everywhere (P_CAVE_IN,
+    P_CAVE_OUT), which separates the two sides from the choice between them."""
     if isinstance(node, dict):
         sloped = node.get("input")
         if (
@@ -63,6 +65,10 @@ def strip_caves(node, caves=True, noodles=True):
             and isinstance(sloped, str)
             and sloped.endswith(SLOPED_SUFFIX)
         ):
+            if caves == "in":
+                return node["when_in_range"]
+            if caves == "out":
+                return node["when_out_of_range"]
             return sloped
         out = {k: strip_caves(v, caves, noodles) for k, v in node.items()}
         if (
@@ -142,8 +148,8 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
             router = settings["noise_router"]
             router["final_density"] = strip_caves(
                 router["final_density"],
-                caves=stage != "P_NONOODLE",
-                noodles=stage != "P_NOODLE",
+                caves={"P_NONOODLE": False, "P_CAVE_IN": "in", "P_CAVE_OUT": "out"}.get(stage, True),
+                noodles=stage not in ("P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT"),
             )
         if stage == "P_3DRAW":
             # The blended noise at every block (no cells), plus a falling line: the surface shows
