@@ -212,6 +212,9 @@ pub struct Capture {
     pub hold_tab: bool,
     pub open_chat: bool,
     pub perspective: Perspective,
+    /// Animation ticks (ascending) at which to take one frame each, named `<stem>-t<tick>.png`. The block
+    /// animations then run only to these ticks, so a frame can be matched with a known tick of the real client.
+    pub ticks: Vec<u32>,
 }
 
 impl Capture {
@@ -222,6 +225,7 @@ impl Capture {
             hold_tab: false,
             open_chat: false,
             perspective: Perspective::First,
+            ticks: Vec::new(),
         }
     }
 }
@@ -410,6 +414,10 @@ pub struct App {
     player_name: String,
     game_frames: u32,
     capture_requested: bool,
+    /// Capture sequence (`--capture-ticks`): next entry, animation ticks played so far, frames left to settle.
+    capture_tick_index: usize,
+    animation_ticks: u32,
+    capture_settle: u8,
     benchmark_shot_wait: Option<u32>,
     screenshot_panel: ScreenshotPanel,
     screenshot_actions: ScreenshotActions,
@@ -1615,6 +1623,9 @@ impl App {
                 .then(crate::launcher_link::LauncherLink::stdio),
             game_frames: 0,
             capture_requested: false,
+            capture_tick_index: 0,
+            animation_ticks: 0,
+            capture_settle: 0,
             benchmark_shot_wait: None,
             screenshot_panel: ScreenshotPanel::system(publish_endpoint),
             screenshot_actions: ScreenshotActions::system(publish_endpoint),
@@ -8346,6 +8357,23 @@ impl App {
                     self.hud.screen = Screen::chat("");
                 }
                 if !self.capture_requested && self.game_frames >= capture.after_frames {
+                    if let Some(&target) = capture.ticks.get(self.capture_tick_index) {
+                        // One animation tick is a step of exactly 1/20 s; then a few frames to upload the tiles.
+                        let behind = target.saturating_sub(self.animation_ticks);
+                        if behind > 0 {
+                            if let Some(gfx) = &mut self.gfx {
+                                for _ in 0..behind {
+                                    gfx.renderer.advance_block_animations(0.05);
+                                }
+                            }
+                            self.animation_ticks = target;
+                            self.capture_settle = 3;
+                        }
+                        if self.capture_settle > 0 {
+                            self.capture_settle -= 1;
+                            return;
+                        }
+                    }
                     self.capture_requested = true;
                     self.request_screenshot();
                     return;
@@ -8361,10 +8389,23 @@ impl App {
             .clone()
             .filter(|_| self.capture_requested)
         {
-            if let Err(error) = screenshot::write_png(&capture.path, &shot) {
+            let path = match capture.ticks.get(self.capture_tick_index) {
+                Some(tick) => {
+                    let stem = capture.path.file_stem().unwrap_or_default().to_string_lossy();
+                    let ext = capture.path.extension().unwrap_or_default().to_string_lossy();
+                    capture.path.with_file_name(format!("{stem}-t{tick:04}.{ext}"))
+                }
+                None => capture.path.clone(),
+            };
+            if let Err(error) = screenshot::write_png(&path, &shot) {
                 self.error = Some(error);
             } else {
-                println!("captured {}", capture.path.display());
+                println!("captured {}", path.display());
+            }
+            if self.error.is_none() && self.capture_tick_index + 1 < capture.ticks.len() {
+                self.capture_tick_index += 1;
+                self.capture_requested = false;
+                return;
             }
             event_loop.exit();
             return;
@@ -8813,7 +8854,12 @@ impl App {
         let water_view = self.water_view(&sky_state);
         let overlay_view = self.overlay_view(dt);
         if let Some(gfx) = &mut self.gfx {
-            if self.game_options.animated_textures {
+            let ticks_set = self
+                .options
+                .capture
+                .as_ref()
+                .is_some_and(|capture| !capture.ticks.is_empty());
+            if self.game_options.animated_textures && !ticks_set {
                 gfx.renderer.advance_block_animations(f64::from(dt));
             }
             gfx.renderer.set_sky_state(sky_state);

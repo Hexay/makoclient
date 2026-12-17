@@ -1,14 +1,17 @@
 #!/bin/bash
-# usage: scene-shots-189.sh SCENARIO_DIR OUT_DIR [CLIENT_BINARY]
+# usage: scene-shots-189.sh SCENARIO_DIR OUT_DIR [CLIENT_BINARY] [REAL_DIR]
 # Renders our side of the real-client screenshot scenarios (crates/mako-difftest/scenarios/1.8.9-shots):
 # for each scenario it starts tools/scene-fixture-server.py and joins mako-client to it under Xvfb with the
 # software Vulkan driver, saving OUT_DIR/<scenario>-<step>.png. Run it on the Proxmox runner container
 # (LXC 110), never on the laptop. MAKO_CONFIG_DIR may hold an options.txt (particles, fov, ...); a scenario's
-# "clouds": false and "view_distance" are applied on top of it. Needs MAKO_MINECRAFT_DIR with the 1.8.9 files (default ~/.minecraft).
+# "clouds": false and "view_distance" are applied on top of it. With REAL_DIR (the real client's screenshots folder)
+# the fixture's clock is set to the tick in each frame's `.json` sidecar, and FRAME_TICKS (comma list) takes one
+# frame per block animation tick (`--capture-ticks`, files named `<scenario>-view-t<tick>.png`). Needs MAKO_MINECRAFT_DIR with the 1.8.9 files (default ~/.minecraft).
 set -u
 dir=$1; out=$2
 root=$(cd "$(dirname "$0")/.." && pwd)
 client=${3:-$root/target/debug/mako-client}
+real=${4:-}
 mkdir -p "$out"
 export MAKO_MINECRAFT_DIR=${MAKO_MINECRAFT_DIR:-$HOME/.minecraft}
 export MAKO_WINDOW_SIZE=854x480
@@ -34,14 +37,18 @@ lines = [l for l in lines if l.split(":", 1)[0] not in override]
 lines += [f"{k}:{v}" for k, v in override.items()]
 open(os.path.join(target, "options.txt"), "w").write("\n".join(lines) + "\n")
 PY
-  python3 "$root/tools/scene-fixture-server.py" $port "$scenario" > "$out/$name.server.log" 2>&1 &
+  scene_time=
+  if [ -n "$real" ] && [ -f "$real/$name-view.json" ]; then
+    scene_time=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["time"])' "$real/$name-view.json")
+  fi
+  SCENE_TIME=${scene_time:-${SCENE_TIME:-}} python3 "$root/tools/scene-fixture-server.py" $port "$scenario" > "$out/$name.server.log" 2>&1 &
   server=$!
   sleep 1
   MAKO_CONFIG_DIR=$scen_cfg xvfb-run -a -s "-screen 0 854x480x24" taskset -c 0-2 nice -n 10 timeout 180 \
-    "$client" --connect 127.0.0.1:$port --capture "$out/$name-view.png" --capture-after "${FRAMES:-240}" \
+    "$client" --connect 127.0.0.1:$port --capture "$out/$name-view.png" --capture-after "${FRAMES:-240}" ${FRAME_TICKS:+--capture-ticks "$FRAME_TICKS"} \
     > "$out/$name.client.log" 2>&1
   rm -rf "$scen_cfg"
   kill $server 2>/dev/null
   wait $server 2>/dev/null
-  echo "$name: $( [ -f "$out/$name-view.png" ] && echo saved || echo FAILED )"
+  echo "$name: $( ls "$out/$name"-view*.png >/dev/null 2>&1 && echo saved || echo FAILED )"
 done

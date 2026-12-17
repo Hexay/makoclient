@@ -334,6 +334,15 @@ pub fn run() -> Result<()> {
             if let Some(frames) = value("--capture-after") {
                 capture.after_frames = frames.parse().context("invalid --capture-after")?;
             }
+            if let Some(list) = value("--capture-ticks") {
+                capture.ticks = list
+                    .split(',')
+                    .map(|tick| tick.trim().parse::<u32>())
+                    .collect::<Result<_, _>>()
+                    .context("invalid --capture-ticks")?;
+                capture.ticks.sort_unstable();
+                capture.ticks.dedup();
+            }
             capture.hold_tab = has("--capture-tab");
             capture.open_chat = has("--capture-chat");
             capture.perspective = match value("--capture-view") {

@@ -5,6 +5,12 @@ It reads a scenario from `crates/mako-difftest/scenarios/1.8.9-shots` (blocks, s
 weather), sends the chunks (sky light 15 everywhere, block light 0), the time of day, the weather
 and the start position, and then only keeps the connection open.
 
+The clock is frozen at the scenario's `time` (a negative Time Update value stops it), so a frame shows
+exactly that tick of the day. `SCENE_TIME` overrides it with a tick of the real client's frame (its
+`.json` sidecar has the `time` it saw; `tools/scene-shots-189.sh` passes it on when given the real
+frames' folder), `SCENE_AGE` sets the world age (default 0). Time 0 is sent as 24000, which is the same
+time of day but still a stopped clock.
+
     python3 tools/scene-fixture-server.py PORT scenario.json
     mako-client --connect 127.0.0.1:PORT --capture out.png --capture-after 120
 """
@@ -66,8 +72,11 @@ def serve(sock):
     fx.read_frame(sock)
     sock.sendall(frame(0x02, fx.string("00000000-0000-3000-8000-000000000001") + fx.string("MakoDev")))
     sock.sendall(fx.join_game())
-    time_of_day = scenario.get("time", 6000)
-    sock.sendall(frame(0x03, struct.pack(">qq", 0, -time_of_day)))
+    time_of_day = int(os.environ.get("SCENE_TIME") or scenario.get("time", 6000))
+    if time_of_day % 24000 == 0:
+        time_of_day += 24000  # a stopped clock is a negative value, and -0 is not
+    world_age = int(os.environ.get("SCENE_AGE") or 0)
+    sock.sendall(frame(0x03, struct.pack(">qq", world_age, -time_of_day)))
     sock.sendall(frame(0x05, struct.pack(">q", 0)))
     start = scenario["start"]
     sock.sendall(fx.position_look(start["x"], start["y"], start["z"], start["yaw"], start["pitch"]))
