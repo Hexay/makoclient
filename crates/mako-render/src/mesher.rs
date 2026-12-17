@@ -1318,9 +1318,10 @@ fn cross_look(
     }
 }
 
-/// Flowers sit at a random spot inside their block in 1.8.9 (measured side by side: red and yellow flowers).
+/// Flowers, tall grass, ferns and double plants sit at a random spot inside their block in 1.8.9 (measured side by
+/// side from above: the shift of each of them follows the same hash of the column with the same size).
 fn has_plant_offset(id: u16) -> bool {
-    id == 37 || id == 38
+    matches!(id, 31 | 37 | 38 | 175)
 }
 
 /// The sideways shift of a plant at a block column in 1/16 blocks: two 4 bit values of a hash of the column,
@@ -1599,7 +1600,8 @@ mod tests {
         }
         assert!(spots.len() > 60);
         assert_eq!(plant_offset(5, 7), plant_offset(5, 7));
-        assert!(has_plant_offset(37) && has_plant_offset(38) && !has_plant_offset(31));
+        assert!(has_plant_offset(37) && has_plant_offset(38) && has_plant_offset(31) && has_plant_offset(175));
+        assert!(!has_plant_offset(6) && !has_plant_offset(2));
     }
 
     #[test]
