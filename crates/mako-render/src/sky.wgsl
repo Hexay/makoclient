@@ -93,7 +93,10 @@ fn fs_color(v: VertexOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_star(v: VertexOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(v.color.rgb, v.color.a * sky.params.x * sky.params.z);
+    // Added to the sky like the real client: colour and alpha both carry the brightness, so a star adds its square
+    // (0.25 at the full 0.5 of the night; measured at 13500, 18000 and 22500 ticks).
+    let f = sky.params.x * sky.params.z;
+    return vec4<f32>(v.color.rgb * f, v.color.a * f);
 }
 
 @fragment

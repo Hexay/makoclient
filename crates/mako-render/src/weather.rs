@@ -339,8 +339,10 @@ impl WeatherRenderer {
             label: Some("weather"),
             address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            // Hard texels like the real client: linear filtering blurred the flakes and pulled the black of
+            // the transparent texels into their edges.
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
         let texture_entry = |binding| wgpu::BindGroupLayoutEntry {

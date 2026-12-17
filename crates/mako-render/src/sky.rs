@@ -19,8 +19,8 @@ const STAR_COUNT: usize = 1500;
 const STAR_MIN_LENGTH_SQUARED: f32 = 0.01;
 const STAR_SEED: u64 = 0x4D41_4B4F_5354_4152;
 const BODY_DISTANCE: f32 = 100.0;
-const SUN_HALF: f32 = 15.0;
-const MOON_HALF: f32 = 10.0;
+const SUN_HALF: f32 = 30.0;
+const MOON_HALF: f32 = 20.0;
 const GLOW_SEGMENTS: usize = 16;
 const GLOW_RADIUS: f32 = 120.0;
 const GLOW_BULGE: f32 = 40.0;
@@ -600,7 +600,7 @@ impl SkyRenderer {
                 "stars",
                 "vs_celestial",
                 "fs_star",
-                Some(wgpu::BlendState::ALPHA_BLENDING),
+                Some(additive),
                 compare,
             ),
             body: make(
