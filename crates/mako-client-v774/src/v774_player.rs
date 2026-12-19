@@ -1048,6 +1048,11 @@ impl LocalPlayer {
         self.hardcore = hardcore;
     }
 
+    /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
+    pub fn set_ultrawarm(&mut self, ultrawarm: bool) {
+        self.player.ultrawarm = ultrawarm;
+    }
+
     /// The loading terrain screen opens (Join Game, Respawn). The real 1.21.11 client sends only
     /// Client Tick End each tick until the screen closes (`1.21.11-dimension` traces `to_end`,
     /// `to_nether`, `death`): no input, no movement, no position reminder.
