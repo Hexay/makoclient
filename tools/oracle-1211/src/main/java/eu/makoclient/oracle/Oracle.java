@@ -394,6 +394,7 @@ public final class Oracle {
 				}
 				if (mc.player.getVehicle() != null) {
 					state.put("vehicle", riddenState(mc.player.getVehicle()));
+					state.put("jump_scale", Integer.toHexString(Float.floatToRawIntBits(mc.player.getJumpRidingScale())));
 				}
 				if (mounted != null && mc.player.getVehicle() != mounted) {
 					state.put("left_vehicle", vehicleState(mounted));
@@ -1668,6 +1669,16 @@ public final class Oracle {
 		Map<String, Object> v = vehicleState(e);
 		v.put("id", e.getId());
 		v.put("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
+		// What the mob says about its own jump (horses and camels), looked up by name so a
+		// different spelling cannot break the build.
+		for (String method : new String[] {"canJump", "getJumpCooldown"}) {
+			try {
+				Object value = e.getClass().getMethod(method).invoke(e);
+				v.put(method, value);
+			} catch (ReflectiveOperationException | RuntimeException ignored) {
+				// the mob has no such method
+			}
+		}
 		return v;
 	}
 
