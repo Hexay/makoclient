@@ -2519,7 +2519,7 @@ impl LocalPlayer {
             }
             RideKind::Mount(ride) => {
                 ride.mount.tick(moving, self.player.yaw, self.player.pitch);
-                let power = ride.charge.tick(input.jump);
+                let power = ride.charge.tick(input.jump, ride.mount.can_jump());
                 let seat = ride.rider_position();
                 let tick = self.player.ride(input, seat, false, moving);
                 // A charged jump is let go: the percentage goes to the server before the

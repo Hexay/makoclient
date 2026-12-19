@@ -1966,6 +1966,36 @@ fn powder_contact(world: &impl CollisionWorld, before: &Aabb, now: &Aabb) -> (bo
 /// Whether the water in block `(x, y, z)` reaches up to a box whose bottom is at `min_y`.
 /// The height of the water in a block: a full block when water sits above it, else the
 /// block's own level.
+/// How far the water reaches over the feet of `bounds` (0 when the box touches none): the
+/// highest water surface among the blocks the box overlaps, less the feet plus a thousandth.
+pub(crate) fn water_depth(world: &impl CollisionWorld, bounds: &Aabb) -> f64 {
+    let feet = bounds.min_y + 0.001;
+    let (min_x, max_x) = (
+        floor_double(bounds.min_x + 0.001),
+        (bounds.max_x - 0.001).ceil() as i32,
+    );
+    let (min_y, max_y) = (floor_double(feet), (bounds.max_y - 0.001).ceil() as i32);
+    let (min_z, max_z) = (
+        floor_double(bounds.min_z + 0.001),
+        (bounds.max_z - 0.001).ceil() as i32,
+    );
+    let mut depth = 0.0f64;
+    for x in min_x..max_x {
+        for y in min_y..max_y {
+            for z in min_z..max_z {
+                if world.fluid_state(x, y, z).is_empty() {
+                    continue;
+                }
+                let top = f64::from(y as f32 + fluid_height(world, x, y, z));
+                if top >= feet {
+                    depth = depth.max(top - feet);
+                }
+            }
+        }
+    }
+    depth
+}
+
 fn fluid_height(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> f32 {
     fluid_height_of(world, false, x, y, z)
 }
