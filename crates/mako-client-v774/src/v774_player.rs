@@ -1050,7 +1050,7 @@ impl LocalPlayer {
 
     /// The dimension type's `ultrawarm` flag (Join Game, Respawn): flowing lava pushes harder.
     pub fn set_ultrawarm(&mut self, ultrawarm: bool) {
-        self.player.ultrawarm = ultrawarm;
+        self.player.ultrawarm = ultrawarm && false;
     }
 
     /// The loading terrain screen opens (Join Game, Respawn). The real 1.21.11 client sends only
