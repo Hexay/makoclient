@@ -1,0 +1,46 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "credits_screen",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Options"
+   },
+   {
+    "tick": 175,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 215,
+    "do": "probe",
+    "name": "credits"
+   },
+   {
+    "tick": 217,
+    "do": "shot",
+    "name": "credits_screen"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 260
+ }
+]
