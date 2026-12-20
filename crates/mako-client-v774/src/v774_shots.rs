@@ -49,6 +49,9 @@ pub const WINDOW: (u32, u32) = (854, 480);
 pub const GUI_SCALE: u8 = 2;
 pub const FOV: f32 = 70.0;
 
+/// Ends the item name of a scenario stack that lists enchantments.
+const ENCHANTED_MARK: &str = "\u{1}enchanted";
+
 const TICK: Duration = Duration::from_millis(50);
 /// Wait this long after joining so the first frames are not drawn with a half loaded world.
 const SETTLE: Duration = Duration::from_secs(3);
@@ -202,6 +205,8 @@ pub struct Frame {
     pub tab: bool,
     /// Hold the chat input open.
     pub chat: bool,
+    /// The scenario sends whole chat packets: use the vanilla chat types in registry order.
+    pub vanilla_chat_types: bool,
     /// The hosted world is not hardcore; the oracle's hardcore run needs the hardcore hearts.
     pub hardcore: bool,
     /// Save the frame under this name once it is drawn.
@@ -233,6 +238,8 @@ pub struct Frame {
     pub game_time: Option<f64>,
     /// The world time of the real shot, as the state file has it.
     pub real_time: Option<f64>,
+    /// The real client's clock in milliseconds at the shot, which the item glint scrolls with.
+    pub glint_millis: Option<f64>,
     /// The harness tick of this frame (20 a second from the first frame).
     pub tick: u32,
     /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
@@ -329,6 +336,9 @@ enum ScreenEvent {
     /// `harness_player_chat`: the hex of the real server's Player Chat packet body (the echo of a line
     /// the real client sent), decoded and shown like any other chat packet.
     PlayerChat(String),
+    /// `harness_chat_packets`: `[{"id": n, "wire": hex}]`, whole Play packets (system chat, player
+    /// chat, disguised chat, delete chat) the real server sent, shown in order.
+    ChatPackets(Vec<(i32, String)>),
     /// `harness_pack_offer`: `{forced, prompt}`, a resource pack push the consent screen asks about.
     PackOffer {
         forced: bool,
@@ -438,6 +448,8 @@ pub struct Shots {
     next_event: usize,
     step: usize,
     step_end: u32,
+    /// Frames run since the scenario started (`harness_tick_clock`: one frame is one tick).
+    frames_run: u32,
     waiting_for_shot: bool,
     /// When the scenario clock stopped for a screenshot, and the time it stood still so far: saving a
     /// frame can take seconds on a slow renderer, and the scenario's ticks must not run meanwhile.
@@ -464,6 +476,7 @@ pub struct Shots {
     jump_scale: Option<f32>,
     game_time: Option<f64>,
     real_time: Option<f64>,
+    glint_millis: Option<f64>,
     lid_openness: Option<f32>,
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
@@ -876,6 +889,18 @@ impl Shots {
                         .map(str::to_owned),
                 });
             }
+            if let Some(list) = event["harness_chat_packets"].as_array() {
+                screens.push(ScreenEvent::ChatPackets(
+                    list.iter()
+                        .filter_map(|p| {
+                            Some((
+                                i32::try_from(p["id"].as_i64()?).ok()?,
+                                p["wire"].as_str()?.to_string(),
+                            ))
+                        })
+                        .collect(),
+                ));
+            }
             if let Some(wire) = event["harness_player_chat"].as_str() {
                 screens.push(ScreenEvent::PlayerChat(wire.to_string()));
             }
@@ -957,9 +982,15 @@ impl Shots {
                 .into_iter()
                 .flatten()
                 .filter_map(|s| {
+                    // An enchanted stack carries a marker the stack builder turns into enchantments.
+                    let enchanted = s["ench"].as_array().is_some_and(|e| !e.is_empty());
                     Some((
                         s["slot"].as_u64()? as usize,
-                        s["item"].as_str()?.to_string(),
+                        if enchanted {
+                            format!("{}{ENCHANTED_MARK}", s["item"].as_str()?)
+                        } else {
+                            s["item"].as_str()?.to_string()
+                        },
                         s["count"].as_i64().unwrap_or(1) as i32,
                     ))
                 })
@@ -1071,11 +1102,34 @@ impl Shots {
                         std::sync::atomic::Ordering::Relaxed,
                     );
                 }
+                // Fitting only: the smithing stand's arm angles in degrees, right then left (x, y, z).
+                if let Some(angles) = json["harness_stand_arms"].as_array() {
+                    let mut set = [0.0_f32; 6];
+                    for (slot, value) in set.iter_mut().zip(angles) {
+                        *slot = value.as_f64().unwrap_or(0.0) as f32;
+                    }
+                    if let Ok(mut arms) = crate::v774_gui_stand::ARMS.lock() {
+                        *arms = Some(set);
+                    }
+                }
                 // Entity animation follows harness ticks, not the wall clock (slow frames do not
                 // push an animation phase ahead).
                 if json["harness_tick_clock"].as_bool().unwrap_or(false) {
                     crate::v774_game::entities::SHOT_TICK_CLOCK
                         .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                // Fitting the bow pose: twelve numbers (start pose, drawn pose) from the scenario.
+                if let Some(pose) = json["harness_bow_pose"].as_array() {
+                    let numbers: Vec<f32> = pose
+                        .iter()
+                        .filter_map(|v| v.as_f64().map(|v| v as f32))
+                        .collect();
+                    if let Ok(numbers) = <[f32; 12]>::try_from(numbers) {
+                        let mut at = [[0.0; 6]; 2];
+                        at[0].copy_from_slice(&numbers[..6]);
+                        at[1].copy_from_slice(&numbers[6..]);
+                        mako_render::first_person::set_bow_pose(Some(at));
+                    }
                 }
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
@@ -1114,6 +1168,7 @@ impl Shots {
             next_event: 0,
             step: 0,
             step_end: 0,
+            frames_run: 0,
             waiting_for_shot: false,
             paused_since: None,
             paused: std::time::Duration::ZERO,
@@ -1141,6 +1196,7 @@ impl Shots {
             jump_scale: None,
             game_time: None,
             real_time: None,
+            glint_millis: None,
             lid_openness: None,
             player_name: String::new(),
             fakes: Vec::new(),
@@ -1281,6 +1337,17 @@ impl Shots {
             / TICK.as_millis() as u32;
         // A slow renderer can take longer than a step for one frame: the events of the next step must
         // not fire before the screenshot of this one is taken, and a step ends on its own tick.
+        // With the harness tick clock every frame is exactly one tick: no tick is skipped by a
+        // slow frame, so every recorded position update lands on its own tick.
+        let tick = if crate::v774_game::entities::SHOT_TICK_CLOCK
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            let own = self.frames_run;
+            self.frames_run += 1;
+            own
+        } else {
+            tick
+        };
         let tick = tick.min(self.step_end.saturating_sub(1));
         frame.tick = tick;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
@@ -1346,6 +1413,7 @@ impl Shots {
             }
             let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
             for event in screens {
+                frame.vanilla_chat_types |= matches!(event, ScreenEvent::ChatPackets(_));
                 frame.events.extend(self.screen_event(event, items));
             }
             match screen {
@@ -1376,6 +1444,7 @@ impl Shots {
         frame.jump_scale = self.jump_scale;
         frame.game_time = self.game_time;
         frame.real_time = self.real_time;
+        frame.glint_millis = self.glint_millis;
         frame.lid_openness = self.lid_openness;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
@@ -1703,11 +1772,20 @@ impl Shots {
     }
 
     fn item_slot(items: &ItemRegistry, name: &str, count: i32) -> Option<Slot> {
+        let (name, enchanted) = match name.strip_suffix(ENCHANTED_MARK) {
+            Some(name) => (name, true),
+            None => (name, false),
+        };
         let id = items.index(name)?;
         Some(Slot {
             count,
             item_id: i32::from(id),
-            added: Vec::new(),
+            // Any enchantment shows the glint; which one it is does not change the picture.
+            added: if enchanted {
+                vec![DataComponent::Enchantments(vec![(0, 1)])]
+            } else {
+                Vec::new()
+            },
             removed: Vec::new(),
         })
     }
@@ -1930,6 +2008,7 @@ impl Shots {
             .is_some_and(mako_physics_v774::MountKind::jumps);
         // Banners wave by block height, and ours sit 64 lower than the oracle's.
         self.real_time = state["game_time"].as_f64();
+        self.glint_millis = state["nano_millis"].as_f64();
         self.game_time = state["game_time"]
             .as_f64()
             .map(|time| time - 9.0 * f64::from(Y_SHIFT));
@@ -2162,6 +2241,35 @@ impl Shots {
                     ),
                 ))]
             }
+            ScreenEvent::ChatPackets(list) => list
+                .into_iter()
+                .filter_map(|(id, wire)| {
+                    let mut payload = Vec::new();
+                    mako_protocol::codec::write_var_int(&mut payload, id);
+                    for i in (0..wire.len()).step_by(2) {
+                        payload.push(u8::from_str_radix(wire.get(i..i + 2)?, 16).ok()?);
+                    }
+                    match mako_protocol::v774::play::clientbound::decode(&payload).ok()? {
+                        mako_protocol::v774::play::clientbound::PlayPacket::SystemChat(chat) => {
+                            Some(PlayEvent::Chat {
+                                text: chat.content.plain_text(),
+                                content: chat.content,
+                                action_bar: chat.action_bar,
+                            })
+                        }
+                        mako_protocol::v774::play::clientbound::PlayPacket::PlayerChat(chat) => {
+                            Some(PlayEvent::PlayerChat(chat))
+                        }
+                        mako_protocol::v774::play::clientbound::PlayPacket::DisguisedChat(chat) => {
+                            Some(PlayEvent::DisguisedChat(chat))
+                        }
+                        mako_protocol::v774::play::clientbound::PlayPacket::DeleteChat(chat) => {
+                            Some(PlayEvent::DeleteChat(chat))
+                        }
+                        _ => None,
+                    }
+                })
+                .collect(),
             ScreenEvent::PlayerChat(wire) => {
                 let bytes: Vec<u8> = (0..wire.len())
                     .step_by(2)
