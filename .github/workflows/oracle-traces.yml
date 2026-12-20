@@ -37,6 +37,10 @@ on:
         description: Create the world as hardcore (hard difficulty), for the hardcore heart sprites
         type: boolean
         default: false
+      sound:
+        description: oracle-1211 only. Let the real client open its sound system on OpenAL Soft's null backend (no device on the runner), so tracks and sounds really play instead of ending at once
+        type: boolean
+        default: false
       chat_items:
         description: Also record the probe fixtures (chat-show-item.json, tooltips-189.json, render-range-189.json)
         type: boolean
@@ -71,6 +75,7 @@ jobs:
           PACK_SERVER: ${{ inputs.pack_server }}
           ORACLE: ${{ inputs.oracle }}
           HARDCORE: ${{ inputs.hardcore }}
+          ALSOFT_DRIVERS: ${{ inputs.sound && 'null' || '' }}
         run: |
           set -o pipefail
           case "$ORACLE" in
