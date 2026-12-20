@@ -103,8 +103,20 @@ fn left_display(sprite: &HeldSprite) -> ItemDisplay {
     display
 }
 
+/// A skull in a hand: the game draws it with the skull's entity model, so the hand only works out
+/// where it goes and the entity pass draws it into the hand's mesh.
+pub struct HandSkull {
+    /// The special model's kind (`player_head`, `head:zombie`).
+    pub kind: String,
+    /// Item space (the unit cube of the item) to the hand mesh's space.
+    pub matrix: Mat4,
+    pub off_hand: bool,
+}
+
 #[derive(Default)]
 pub struct Hand {
+    /// The skulls of the last [`Hand::fill`].
+    pub skulls: Vec<HandSkull>,
     swings: [Swing; 2],
     baked: HashMap<String, Option<HeldSprite>>,
     uploaded: [Option<String>; 2],
@@ -190,6 +202,7 @@ impl Hand {
         mesh: &mut EntityMeshV774,
     ) -> [Option<HandUpload>; 2] {
         mesh.clear();
+        self.skulls.clear();
         let mut uploads = [None, None];
         // The off hand first: it is drawn behind the main hand.
         for hand in [1usize, 0] {
@@ -257,6 +270,14 @@ impl Hand {
             sprite.model.first_person
         };
         let matrix: Mat4 = pose.item_modern() * display_matrix(&display);
+        if let Some(special) = &sprite.special {
+            self.skulls.push(HandSkull {
+                kind: special.kind.clone(),
+                matrix,
+                off_hand,
+            });
+            return None;
+        }
         held_quads(
             matrix,
             &sprite.model,

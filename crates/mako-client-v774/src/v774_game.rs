@@ -3570,6 +3570,21 @@ impl Game {
                         gfx.renderer.hand_v774_mut(),
                     )
                 };
+                for skull in std::mem::take(&mut self.hand.skulls) {
+                    let stack = if skull.off_hand {
+                        off.visible
+                    } else {
+                        frame.visible
+                    };
+                    self.entities.draw_hand_skull(
+                        &skull.kind,
+                        skull.matrix,
+                        uuid,
+                        stack,
+                        brightness,
+                        gfx.renderer.hand_v774_mut(),
+                    );
+                }
                 for upload in uploads.into_iter().flatten() {
                     if !gfx.renderer.write_entity_v774_texture(
                         upload.slot,

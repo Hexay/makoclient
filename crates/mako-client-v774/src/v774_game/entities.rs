@@ -1463,6 +1463,22 @@ impl EntitiesV774Client {
         })
     }
 
+    /// Draws a skull in the player's own hand (`kind` is the item's special model kind), placed
+    /// by `matrix`, with the skin of `stack`'s profile.
+    pub fn draw_hand_skull(
+        &mut self,
+        kind: &str,
+        matrix: Mat4,
+        owner: u128,
+        stack: &Slot,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        if let Some(kind) = worn_head::HeadKind::of_special(kind) {
+            self.draw_skull_item(kind, matrix, owner, Some(stack), brightness, false, mesh);
+        }
+    }
+
     /// Draws a skull item (`kind`) placed by `matrix`, with the skin of `stack`'s profile.
     #[allow(clippy::too_many_arguments)]
     fn draw_skull_item(
