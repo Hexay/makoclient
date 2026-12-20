@@ -171,7 +171,7 @@ impl Pause {
     }
 
     /// The screenshot harness: shows an options page (`options`, `chat_options`, `language`,
-    /// `controls`, `keybinds`) straight from the pause menu; `pause` stays on the main page.
+    /// `controls`, `keybinds`, `credits`) straight from the pause menu; `pause` stays on the main page.
     #[cfg(feature = "dev")]
     pub fn open_page_for_shot(&mut self, name: &str, options: &GameOptions) {
         let page = match name {
@@ -180,6 +180,7 @@ impl Pause {
             "language" => OptionsPage::Language,
             "controls" => OptionsPage::Controls,
             "keybinds" => OptionsPage::KeyBinds,
+            "credits" => OptionsPage::Credits,
             _ => return,
         };
         self.page = Page::Options;

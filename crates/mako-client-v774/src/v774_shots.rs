@@ -803,6 +803,7 @@ impl Shots {
                             | "language"
                             | "controls"
                             | "keybinds"
+                            | "credits"
                             | "advancements"
                     )
                 })

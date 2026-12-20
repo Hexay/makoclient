@@ -48,6 +48,10 @@ const BUTTON_H: f32 = 20.0;
 const HALF_W: f32 = 150.0;
 const WIDE_W: f32 = 310.0;
 const DONE_W: f32 = 200.0;
+/// The Credits & Attribution buttons: 210 wide, 28 apart from y 63 (real frame).
+const CREDITS_W: f32 = 210.0;
+const CREDITS_TOP: f32 = 63.0;
+const CREDITS_STEP: f32 = 28.0;
 const KNOB_W: f32 = 8.0;
 const SCROLL_STEP: f32 = ROW / 2.0;
 
@@ -79,6 +83,9 @@ pub enum Page {
     Font,
     Chat,
     Accessibility,
+    /// Credits & Attribution: three buttons and Done (real frame `credits_screen`, oracle run
+    /// 50584146001).
+    Credits,
 }
 
 impl Page {
@@ -96,6 +103,10 @@ impl Page {
             Self::Font => ("options.font.title", "Font Settings"),
             Self::Chat => ("options.chat.title", "Chat Settings"),
             Self::Accessibility => ("options.accessibility.title", "Accessibility Settings"),
+            Self::Credits => (
+                "credits_and_attribution.screen.title",
+                "Credits and Attribution",
+            ),
         }
     }
 
@@ -114,6 +125,10 @@ impl Page {
             Self::Font => ("options.font", "Font Settings..."),
             Self::Chat => ("options.chat", "Chat Settings..."),
             Self::Accessibility => ("options.accessibility", "Accessibility Settings..."),
+            Self::Credits => (
+                "options.credits_and_attribution",
+                "Credits & Attribution...",
+            ),
         }
     }
 
@@ -138,6 +153,7 @@ impl Page {
             Self::Font => FONT,
             Self::Chat => CHAT,
             Self::Accessibility => ACCESSIBILITY,
+            Self::Credits => CREDITS,
             Self::KeyBinds | Self::Language => &[],
         }
     }
@@ -185,6 +201,8 @@ enum Item {
     Link(Page),
     /// A button for a screen this client does not have yet.
     Off(&'static str, &'static str),
+    /// An enabled button that does nothing yet (the Credits & Attribution page's three).
+    Plain(&'static str, &'static str),
     /// Resource Packs...: asks the game to open the pack list.
     Packs,
     /// Music & Sounds "Device": the system default output is always used.
@@ -222,10 +240,7 @@ const MAIN: &[Row] = &[
     pair(Item::Packs, Item::Link(Page::Accessibility)),
     pair(
         Item::Off("options.telemetry", "Telemetry Data..."),
-        Item::Off(
-            "options.credits_and_attribution",
-            "Credits & Attribution...",
-        ),
+        Item::Link(Page::Credits),
     ),
 ];
 
@@ -308,6 +323,21 @@ const CHAT: &[Row] = &[
     pair(m(Setting::Narrator), m(Setting::AutoSuggestions)),
     pair(m(Setting::HideMatchedNames), o(Opt::ReducedDebugInfo)),
     pair(m(Setting::OnlyShowSecureChat), m(Setting::SaveChatDrafts)),
+];
+
+const CREDITS: &[Row] = &[
+    Row::Wide(Item::Plain(
+        "credits_and_attribution.button.credits",
+        "Credits",
+    )),
+    Row::Wide(Item::Plain(
+        "credits_and_attribution.button.attribution",
+        "Attribution",
+    )),
+    Row::Wide(Item::Plain(
+        "credits_and_attribution.button.licenses",
+        "Licenses",
+    )),
 ];
 
 const ACCESSIBILITY: &[Row] = &[
@@ -1317,6 +1347,9 @@ fn column(page: Page, row: Row, which: usize, x: f32, y: f32) -> Option<(Item, R
     match (row, which) {
         (Row::Pair(item, _), 0) | (Row::Left(item), 0) => left(item),
         (Row::Pair(_, item), 1) => right(item),
+        (Row::Wide(item), 0) if page == Page::Credits => {
+            Some((item, Rect::new(x - 105.0, y, CREDITS_W, BUTTON_H)))
+        }
         (Row::Wide(item), 0) => Some((item, Rect::new(x - 155.0, y, WIDE_W, BUTTON_H))),
         _ => None,
     }
@@ -1395,7 +1428,7 @@ impl OptionsScreen {
 
     fn max_scroll(&self, height: f32) -> f32 {
         // The Options page is a fixed grid on the blurred world, it never scrolls (real frame).
-        if self.page == Page::Options {
+        if matches!(self.page, Page::Options | Page::Credits) {
             return 0.0;
         }
         let (top, bottom) = list_bounds(self.page, height);
@@ -1412,6 +1445,9 @@ impl OptionsScreen {
     }
 
     fn row_y(&self, index: usize) -> f32 {
+        if self.page == Page::Credits {
+            return CREDITS_TOP + index as f32 * CREDITS_STEP;
+        }
         if self.page == Page::Options {
             return MAIN_ROWS.get(index).copied().unwrap_or(0.0);
         }
@@ -1428,6 +1464,8 @@ impl OptionsScreen {
         let x = (w / 2.0).floor();
         let y = if self.page == Page::Language {
             h - 28.0
+        } else if self.page == Page::Credits {
+            h - 26.0
         } else {
             h - FOOTER + ((FOOTER - BUTTON_H) / 2.0).ceil()
         };
@@ -1550,7 +1588,9 @@ impl OptionsScreen {
                 Outcome::None
             }
             Hit::Item(Item::Packs, _) => Outcome::Packs,
-            Hit::Item(Item::Off(..) | Item::Device | Item::Difficulty, _) => Outcome::None,
+            Hit::Item(Item::Off(..) | Item::Plain(..) | Item::Device | Item::Difficulty, _) => {
+                Outcome::None
+            }
             Hit::Item(Item::Opt(opt), rect) => {
                 if opt.slider(options).is_some() {
                     self.dragging = Some(opt);
@@ -1676,7 +1716,7 @@ impl OptionsScreen {
             ui.rect(x - 99.0, 18.0, 198.0, 13.0, rgba(0, 1.0), 0.0);
         }
         // The Options page itself is a plain grid on the blurred world: no list, no separators.
-        if self.page != Page::Options {
+        if !matches!(self.page, Page::Options | Page::Credits) {
             draw_list_chrome(ui, w, top, bottom);
         }
         if self.page == Page::Language {
@@ -1693,7 +1733,7 @@ impl OptionsScreen {
             );
             centred(ui, w, 195.0, out, LANGUAGE_NOTE);
         }
-        if self.page == Page::Options {
+        if matches!(self.page, Page::Options | Page::Credits) {
             ui.set_clip(Some((0.0, 0.0, w, h)));
         } else {
             ui.set_clip(Some((0.0, top, w, bottom - top)));
@@ -1795,6 +1835,9 @@ impl OptionsScreen {
                 }
                 Item::Link(page) => {
                     let (key, fallback) = page.link();
+                    draw_button(ui, rect, tr(&self.lang, key, fallback), true, hover, TEXT);
+                }
+                Item::Plain(key, fallback) => {
                     draw_button(ui, rect, tr(&self.lang, key, fallback), true, hover, TEXT);
                 }
                 Item::Off(key, fallback) => {
@@ -2198,6 +2241,34 @@ mod tests {
         assert_eq!((key.x, key.w), (251.0, 75.0));
         assert_eq!((reset.x, reset.w), (331.0, 50.0));
         assert_eq!(screen(Page::KeyBinds).row_height(), BIND_ROW);
+    }
+
+    #[test]
+    fn credits_and_attribution_is_a_page_with_three_buttons() {
+        // Real 854x480 frame at GUI scale 2 (oracle run 50584146001): buttons 210 wide at
+        // y 63, 91, 119, Done 200 wide at y 214 of a 240 high window.
+        let mut options = GameOptions::default();
+        let mut main = screen(Page::Options);
+        let out = click(&mut main, Item::Link(Page::Credits), &mut options);
+        assert_eq!(out, Outcome::None);
+        assert_eq!(main.page, Page::Credits);
+        let page = screen(Page::Credits);
+        let x = (SIZE.0 / 2.0).floor();
+        let rects: Vec<Rect> = (0..3)
+            .map(|i| {
+                column(Page::Credits, page.page.rows()[i], 0, x, page.row_y(i))
+                    .unwrap()
+                    .1
+            })
+            .collect();
+        assert_eq!(
+            rects.iter().map(|r| r.y).collect::<Vec<_>>(),
+            [63.0, 91.0, 119.0]
+        );
+        assert!(rects.iter().all(|r| r.w == 210.0 && r.x == x - 105.0));
+        let done = page.footer((SIZE.0, 240.0))[0].unwrap().1;
+        assert_eq!((done.y, done.w), (214.0, 200.0));
+        assert_eq!(Page::Credits.parent(), Some(Page::Options));
     }
 
     #[test]
