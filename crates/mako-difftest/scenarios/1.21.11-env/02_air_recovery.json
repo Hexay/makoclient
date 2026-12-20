@@ -1,0 +1,82 @@
+{
+ "name": "02_air_recovery",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "all_packets": true,
+ "blocks": [
+  {
+   "from": [
+    -30,
+    3,
+    -30
+   ],
+   "to": [
+    30,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -1
+   ],
+   "to": [
+    1,
+    9,
+    1
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -3,
+    12,
+    -3
+   ],
+   "to": [
+    3,
+    12,
+    3
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "difficulty normal",
+    "time set noon",
+    "gamerule spawn_mobs false",
+    "gamemode survival @p",
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p 0.5 13 0.5"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "time set noon",
+  "gamemode creative @p"
+ ],
+ "steps": [
+  {
+   "ticks": 260,
+   "keys": ""
+  }
+ ]
+}
