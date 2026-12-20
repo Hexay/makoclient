@@ -1,0 +1,22 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "name": "warmup",
+ "events": [],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ],
+ "wire": true,
+ "received_wire": true
+}

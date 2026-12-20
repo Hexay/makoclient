@@ -1,0 +1,67 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "name": "nether_portal",
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "execute in minecraft:the_end run forceload add -32 -32 32 32",
+    "execute in minecraft:the_nether run forceload add -32 -32 32 32"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute in minecraft:the_nether run fill -8 99 -8 8 99 20 minecraft:stone",
+    "execute in minecraft:the_nether run fill -8 100 -8 8 110 20 minecraft:air"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "execute in minecraft:the_nether run fill -1 100 6 2 104 6 minecraft:obsidian",
+    "execute in minecraft:the_nether run fill 0 101 6 1 103 6 minecraft:nether_portal[axis=x]"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "execute as @a in minecraft:the_nether run tp @s 0.5 100 3.5 0 0"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "gamemode survival @p",
+    "effect give @p minecraft:resistance 1000000 4 true"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": []
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "gamemode creative @p"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 360,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ],
+ "wire": true,
+ "received_wire": true
+}

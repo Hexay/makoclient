@@ -1,0 +1,56 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "name": "open_nether",
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "execute in minecraft:the_nether run forceload add -32 -32 32 32"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute in minecraft:the_nether run fill -4 99 -4 4 99 4 minecraft:stone",
+    "execute in minecraft:the_nether run fill -4 100 -4 4 110 4 minecraft:air"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "execute as @a in minecraft:the_nether run tp @s 0.5 100 0.5"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "stopsound @a music"
+   ]
+  },
+  {
+   "tick": 400,
+   "commands": [
+    "execute as @a in minecraft:overworld run tp @s 0.5 4 0.5"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 500,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ],
+ "music": true,
+ "options": {
+  "musicFrequency": 2.0
+ }
+}
