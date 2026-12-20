@@ -490,7 +490,7 @@ impl Advancements {
             let y = below;
             below += th;
             match textures.sprite(Sprite::ToastSystem) {
-                Some(src) => nine_slice_b(ui, src, (x, y, tw, th), 4.0),
+                Some(src) => nine_slice_sides(ui, src, (x, y, tw, th), [17.0, 30.0, 4.0, 4.0]),
                 None => ui.rect(x, y, tw, th, rgb(0x2b2b2b), 0.0),
             }
             ui.text(
@@ -998,6 +998,30 @@ impl Advancements {
 /// A 200 by 26 sprite with a 10 pixel border stretched to `w` by `h`.
 fn nine_slice(ui: &mut Ui, src: [f32; 4], rect: (f32, f32, f32, f32)) {
     nine_slice_b(ui, src, rect, 10.0);
+}
+
+/// A sprite with its own border widths `[left, top, right, bottom]` stretched to the rectangle.
+fn nine_slice_sides(ui: &mut Ui, src: [f32; 4], (x, y, w, h): (f32, f32, f32, f32), b: [f32; 4]) {
+    let [u, v, sw, sh] = src;
+    let white = rgb(0xffffff);
+    let [l, t, r, bt] = b;
+    let xs = [
+        (0.0, l, 0.0, l),
+        (l, w - l - r, l, sw - l - r),
+        (w - r, r, sw - r, r),
+    ];
+    let ys = [
+        (0.0, t, 0.0, t),
+        (t, h - t - bt, t, sh - t - bt),
+        (h - bt, bt, sh - bt, bt),
+    ];
+    for (dx, dw, su, ssw) in xs {
+        for (dy, dh, sv, ssh) in ys {
+            if dw > 0.0 && dh > 0.0 {
+                ui.sprite(x + dx, y + dy, dw, dh, [u + su, v + sv, ssw, ssh], white);
+            }
+        }
+    }
 }
 
 /// A sprite with a border of `b` pixels stretched to the rectangle.

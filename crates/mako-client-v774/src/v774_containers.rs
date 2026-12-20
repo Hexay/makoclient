@@ -543,7 +543,7 @@ const SPRITES: [(&str, u32, u32); 153] = [
     ("advancements/box_obtained", 200, 26),
     ("advancements/box_unobtained", 200, 26),
     ("toast/advancement", 160, 32),
-    ("toast/system", 160, 32),
+    ("toast/system", 160, 64),
     ("container/cartography_table/map", 66, 66),
     ("container/cartography_table/error", 28, 21),
     ("container/loom/pattern", 14, 14),
