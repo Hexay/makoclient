@@ -40,6 +40,8 @@ const TOAST_H: f32 = 32.0;
 const TOAST_SHOWN: Duration = Duration::from_millis(5300);
 const TOAST_SLIDE: Duration = Duration::from_millis(600);
 const MAX_TOASTS: usize = 16;
+/// The message of a system toast wraps at 200; the toast is 30 wider.
+const SYSTEM_TOAST_WRAP: f32 = 200.0;
 const WINDOW_W: f32 = 252.0;
 const WINDOW_H: f32 = 140.0;
 const NODE: f32 = 26.0;
@@ -132,6 +134,15 @@ struct Toast {
     shown: Instant,
 }
 
+/// A plain toast (title and message), as the multiplayer warning that chat cannot be verified.
+struct SystemToast {
+    title: String,
+    message: String,
+    /// The message wrapped to 200, set when first drawn.
+    lines: Vec<Vec<FlatSpan>>,
+    shown: Instant,
+}
+
 struct Hover {
     node: usize,
     /// The title, wrapped; the description, wrapped; the `done/all` text of a node with more than
@@ -147,6 +158,7 @@ pub struct Advancements {
     index: HashMap<String, usize>,
     selected: Option<String>,
     toasts: VecDeque<Toast>,
+    system_toasts: VecDeque<SystemToast>,
     open: bool,
     scroll: (f32, f32),
     drag: Option<(f32, f32)>,
@@ -177,7 +189,7 @@ impl Advancements {
     }
 
     pub fn has_toasts(&self) -> bool {
-        !self.toasts.is_empty()
+        !self.toasts.is_empty() || !self.system_toasts.is_empty()
     }
 
     /// Update Advancements.
@@ -296,6 +308,19 @@ impl Advancements {
             item: d.item.clone(),
             icon: None,
             frame: d.frame,
+            shown: now,
+        });
+    }
+
+    /// A title and message toast in the corner (the real client's `SystemToast`).
+    pub fn system_toast(&mut self, title: &str, message: &str, now: Instant) {
+        if self.system_toasts.len() >= MAX_TOASTS {
+            self.system_toasts.pop_front();
+        }
+        self.system_toasts.push_back(SystemToast {
+            title: title.to_owned(),
+            message: message.to_owned(),
+            lines: Vec::new(),
             shown: now,
         });
     }
@@ -439,6 +464,47 @@ impl Advancements {
             self.toasts.pop_front();
         }
         let (w, _) = ui.size();
+        let mut below = self.toasts.len().min(5) as f32 * TOAST_H;
+        while self.system_toasts.front().is_some_and(|t| {
+            now.saturating_duration_since(t.shown) > TOAST_SHOWN + TOAST_SLIDE + TOAST_SLIDE
+        }) {
+            self.system_toasts.pop_front();
+        }
+        for toast in self.system_toasts.iter_mut().take(5) {
+            if toast.lines.is_empty() {
+                let span = FlatSpan {
+                    events: None,
+                    text: toast.message.clone(),
+                    color: 0xffffff,
+                    bold: false,
+                    marks: 0,
+                };
+                toast.lines = crate::v774_chat::wrap_spans(ui, &[span], SYSTEM_TOAST_WRAP);
+            }
+            let (tw, th) = (
+                SYSTEM_TOAST_WRAP + 30.0,
+                20.0 + 12.0 * toast.lines.len() as f32,
+            );
+            let age = now.saturating_duration_since(toast.shown);
+            let x = w - tw + tw * Self::toast_offset(age);
+            let y = below;
+            below += th;
+            match textures.sprite(Sprite::ToastSystem) {
+                Some(src) => nine_slice_b(ui, src, (x, y, tw, th), 4.0),
+                None => ui.rect(x, y, tw, th, rgb(0x2b2b2b), 0.0),
+            }
+            ui.text(
+                x + 18.0,
+                y + 7.0,
+                &toast.title,
+                TEXT_SIZE,
+                Weight::Regular,
+                rgb(0xffff00),
+            );
+            for (i, line) in toast.lines.iter().enumerate() {
+                draw_spans(ui, (x + 18.0, y + 18.0 + 12.0 * i as f32), line, 1.0, true);
+            }
+        }
         for (row, toast) in self.toasts.iter().take(5).enumerate() {
             let age = now.saturating_duration_since(toast.shown);
             let x = w - TOAST_W + TOAST_W * Self::toast_offset(age);
@@ -930,14 +996,26 @@ impl Advancements {
 }
 
 /// A 200 by 26 sprite with a 10 pixel border stretched to `w` by `h`.
-fn nine_slice(ui: &mut Ui, src: [f32; 4], (x, y, w, h): (f32, f32, f32, f32)) {
-    const B: f32 = 10.0;
+fn nine_slice(ui: &mut Ui, src: [f32; 4], rect: (f32, f32, f32, f32)) {
+    nine_slice_b(ui, src, rect, 10.0);
+}
+
+/// A sprite with a border of `b` pixels stretched to the rectangle.
+fn nine_slice_b(ui: &mut Ui, src: [f32; 4], (x, y, w, h): (f32, f32, f32, f32), bd: f32) {
     let [u, v, sw, sh] = src;
     let white = rgb(0xffffff);
-    let (mw, mh) = (w - 2.0 * B, h - 2.0 * B);
-    let (smw, smh) = (sw - 2.0 * B, sh - 2.0 * B);
-    for (dx, dw, su, ssw) in [(0.0, B, 0.0, B), (B, mw, B, smw), (B + mw, B, sw - B, B)] {
-        for (dy, dh, sv, ssh) in [(0.0, B, 0.0, B), (B, mh, B, smh), (B + mh, B, sh - B, B)] {
+    let (mw, mh) = (w - 2.0 * bd, h - 2.0 * bd);
+    let (smw, smh) = (sw - 2.0 * bd, sh - 2.0 * bd);
+    for (dx, dw, su, ssw) in [
+        (0.0, bd, 0.0, bd),
+        (bd, mw, bd, smw),
+        (bd + mw, bd, sw - bd, bd),
+    ] {
+        for (dy, dh, sv, ssh) in [
+            (0.0, bd, 0.0, bd),
+            (bd, mh, bd, smh),
+            (bd + mh, bd, sh - bd, bd),
+        ] {
             if dw > 0.0 && dh > 0.0 {
                 ui.sprite(x + dx, y + dy, dw, dh, [u + su, v + sv, ssw, ssh], white);
             }

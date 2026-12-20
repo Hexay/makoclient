@@ -351,6 +351,7 @@ pub enum Sprite {
     AdvBoxObtained,
     AdvBoxUnobtained,
     ToastAdvancement,
+    ToastSystem,
     CartographyMap,
     CartographyError,
     LoomPattern,
@@ -371,7 +372,7 @@ pub enum Sprite {
     DialogWarningButtonHighlighted,
 }
 
-const SPRITES: [(&str, u32, u32); 152] = [
+const SPRITES: [(&str, u32, u32); 153] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -542,6 +543,7 @@ const SPRITES: [(&str, u32, u32); 152] = [
     ("advancements/box_obtained", 200, 26),
     ("advancements/box_unobtained", 200, 26),
     ("toast/advancement", 160, 32),
+    ("toast/system", 160, 32),
     ("container/cartography_table/map", 66, 66),
     ("container/cartography_table/error", 28, 21),
     ("container/loom/pattern", 14, 14),
