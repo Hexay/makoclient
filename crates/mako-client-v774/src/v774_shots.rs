@@ -207,6 +207,8 @@ pub struct Frame {
     pub chat: bool,
     /// The scenario sends whole chat packets: use the vanilla chat types in registry order.
     pub vanilla_chat_types: bool,
+    /// Show the unsecure-server toast.
+    pub unsecure_toast: bool,
     /// The hosted world is not hardcore; the oracle's hardcore run needs the hardcore hearts.
     pub hardcore: bool,
     /// Save the frame under this name once it is drawn.
@@ -339,6 +341,8 @@ enum ScreenEvent {
     /// `harness_chat_packets`: `[{"id": n, "wire": hex}]`, whole Play packets (system chat, player
     /// chat, disguised chat, delete chat) the real server sent, shown in order.
     ChatPackets(Vec<(i32, String)>),
+    /// `harness_unsecure_toast`: the toast of a server that does not enforce secure chat.
+    UnsecureToast,
     /// `harness_pack_offer`: `{forced, prompt}`, a resource pack push the consent screen asks about.
     PackOffer {
         forced: bool,
@@ -889,6 +893,9 @@ impl Shots {
                         .map(str::to_owned),
                 });
             }
+            if event["harness_unsecure_toast"].as_bool() == Some(true) {
+                screens.push(ScreenEvent::UnsecureToast);
+            }
             if let Some(list) = event["harness_chat_packets"].as_array() {
                 screens.push(ScreenEvent::ChatPackets(
                     list.iter()
@@ -1414,6 +1421,7 @@ impl Shots {
             let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
             for event in screens {
                 frame.vanilla_chat_types |= matches!(event, ScreenEvent::ChatPackets(_));
+                frame.unsecure_toast |= matches!(event, ScreenEvent::UnsecureToast);
                 frame.events.extend(self.screen_event(event, items));
             }
             match screen {
@@ -2241,6 +2249,7 @@ impl Shots {
                     ),
                 ))]
             }
+            ScreenEvent::UnsecureToast => Vec::new(),
             ScreenEvent::ChatPackets(list) => list
                 .into_iter()
                 .filter_map(|(id, wire)| {

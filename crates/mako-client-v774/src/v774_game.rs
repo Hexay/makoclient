@@ -2237,6 +2237,9 @@ impl Game {
             PlayEvent::Joined(login) => {
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
+                if !login.enforces_secure_chat && !self.singleplayer {
+                    self.show_unsecure_server_toast();
+                }
                 log::info!(
                     "joined {}: entity {}, view distance {}",
                     self.target_name,
@@ -5189,6 +5192,9 @@ impl Game {
             }
         }
         self.chat.hold_open(frame.chat, now);
+        if frame.unsecure_toast {
+            self.show_unsecure_server_toast();
+        }
         if frame.vanilla_chat_types {
             self.chat.set_chat_formats(ChatFormat::vanilla_list());
         }
@@ -6547,5 +6553,25 @@ mod font_tests {
         assert!(!font_file_comes_from_assets(
             "assets/minecraft/textures/font/ascii.png"
         ));
+    }
+}
+
+impl Game {
+    /// The warning the real client shows when a server does not enforce secure chat (oracle
+    /// run 50614914693: title in yellow, the message wrapped to 200).
+    fn show_unsecure_server_toast(&mut self) {
+        let lang = self.chat.lang();
+        let title = lang
+            .get("multiplayer.unsecureserver.toast.title")
+            .cloned()
+            .unwrap_or_else(|| "Chat messages can't be verified".into());
+        let message = lang
+            .get("multiplayer.unsecureserver.toast")
+            .cloned()
+            .unwrap_or_else(|| {
+                "Messages sent on this server may be modified and might not reflect the original message".into()
+            });
+        self.advancements
+            .system_toast(&title, &message, Instant::now());
     }
 }
