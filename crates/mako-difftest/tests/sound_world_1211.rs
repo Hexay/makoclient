@@ -113,7 +113,8 @@ const SOURCES: [&str; 11] = [
     "voice", "ui",
 ];
 
-const WORLD: [&str; 35] = [
+const WORLD: [&str; 36] = [
+    "nether_sponge",
     "anvil_use",
     "grindstone_use",
     "smithing_use",
@@ -336,12 +337,14 @@ fn level_event_sounds_match_vanilla_1_21_11() -> Result<()> {
                 // Records and block breaking have their own handlers; the others are silent.
                 if ![1010, 1011, 2001].contains(&packet.event) {
                     // Another event of the same tick at the same block may own the sound.
+                    // The sponge's drying sound is a separate Sound packet, not part of the event.
                     let owned = |event: &str| {
-                        events_here.iter().any(|(tick, at, id, data)| {
-                            *tick == arrived
-                                && near(*at, centre)
-                                && sound(*id, *data).is_some_and(|s| s.event == event)
-                        })
+                        event == "block.wet_sponge.dries"
+                            || events_here.iter().any(|(tick, at, id, data)| {
+                                *tick == arrived
+                                    && near(*at, centre)
+                                    && sound(*id, *data).is_some_and(|s| s.event == event)
+                            })
                     };
                     let silent = vanilla.iter().all(|s| {
                         !((arrived + 1..=arrived + 3).contains(&s.tick) && near(s.at, centre))

@@ -32,7 +32,7 @@
   {
    "tick": 79,
    "commands": [
-    "execute as @a in minecraft:the_nether run tp @s 0.5 100 3.5 0 0"
+    "execute as @a in minecraft:the_nether run tp @s 0.5 101 6.5 0 0"
    ]
   },
   {
