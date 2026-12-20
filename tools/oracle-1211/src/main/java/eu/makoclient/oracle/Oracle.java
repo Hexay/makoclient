@@ -2435,6 +2435,7 @@ public final class Oracle {
 				m.put("swim_amount_old", Integer.toHexString(Float.floatToRawIntBits(living.getSwimAmount(0.0F))));
 				m.put("bb_height", Integer.toHexString(Float.floatToRawIntBits(living.getBbHeight())));
 				m.put("eye_height", Integer.toHexString(Float.floatToRawIntBits(living.getEyeHeight())));
+				walkAnimation(living, m);
 				others.add(m);
 			}
 			s.put("others", others);
