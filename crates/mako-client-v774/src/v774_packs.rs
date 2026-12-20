@@ -79,6 +79,15 @@ pub fn local_stack(dir: &MinecraftDir, options: &GameOptions) -> Vec<ResourcePac
 /// Everything the game reads through: the enabled local packs, then the server's.
 pub fn full_stack(dir: &MinecraftDir, options: &GameOptions) -> Vec<ResourcePack> {
     let mut stack = local_stack(dir, options);
+    // Dev builds (CI shot runs): `MAKO_DEV_PACK=<zip>` adds a pack on top of the enabled ones, to
+    // render the same fixture skins as a real-client run that was given the pack.
+    #[cfg(feature = "dev")]
+    if let Ok(path) = std::env::var("MAKO_DEV_PACK") {
+        match ResourcePack::open(std::path::Path::new(&path)) {
+            Ok(pack) => stack.push(pack),
+            Err(error) => log::warn!("MAKO_DEV_PACK {path} is not used: {error}"),
+        }
+    }
     stack.extend(server_packs::active());
     stack
 }
