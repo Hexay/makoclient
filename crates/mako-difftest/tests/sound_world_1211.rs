@@ -194,6 +194,17 @@ fn server_sound_packets_play_as_in_vanilla_1_21_11() -> Result<()> {
                     && (s.pitch - request.pitch).abs() < 1e-6
                     && request.at.is_some_and(|at| near(s.at, at))
             });
+            // The client starts a sound more than ten blocks away later, by queueing it; the
+            // first recordings did not log queued sounds, so a far packet with no sound in them
+            // is not compared (the vault trace, recorded with queued sounds, is: see
+            // `far_event_sounds_are_queued_as_late_as_ours`).
+            let camera = [0.5, 4.0 + f64::from(1.62_f32), 0.5];
+            let far = request
+                .at
+                .is_some_and(|at| (0..3).map(|i| (at[i] - camera[i]).powi(2)).sum::<f64>() > 100.0);
+            if !found && far {
+                continue;
+            }
             assert!(
                 found,
                 "{name}: {request:?} at {arrived} is not in {vanilla:#?}"
