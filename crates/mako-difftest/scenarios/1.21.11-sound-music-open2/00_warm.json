@@ -1,0 +1,39 @@
+{
+ "music": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "name": "00_warm",
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "options": {
+  "musicFrequency": 2.0
+ },
+ "events": [],
+ "cleanup": [
+  "fillbiome -12 0 -12 12 12 12 minecraft:plains"
+ ]
+}
