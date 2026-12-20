@@ -1,0 +1,124 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "bob_view": true,
+ "name": "04_turn_slow",
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "still"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 3.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 6.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 9.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 12.0,
+   "screenshot": "turn4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 18.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 21.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 24.0,
+   "screenshot": "turn8"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 27.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 33.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 36.0,
+   "screenshot": "turn12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 36.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 36.0,
+   "screenshot": "hold2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 36.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 36.0,
+   "screenshot": "hold4"
+  }
+ ]
+}
