@@ -1,0 +1,150 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "warmup2",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "credits_series",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Options"
+   },
+   {
+    "tick": 175,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 196,
+    "do": "probe",
+    "name": "roll"
+   },
+   {
+    "tick": 200,
+    "do": "shot",
+    "name": "roll_00"
+   },
+   {
+    "tick": 260,
+    "do": "shot",
+    "name": "roll_01"
+   },
+   {
+    "tick": 320,
+    "do": "shot",
+    "name": "roll_02"
+   },
+   {
+    "tick": 380,
+    "do": "shot",
+    "name": "roll_03"
+   },
+   {
+    "tick": 440,
+    "do": "shot",
+    "name": "roll_04"
+   },
+   {
+    "tick": 500,
+    "do": "shot",
+    "name": "roll_05"
+   },
+   {
+    "tick": 560,
+    "do": "shot",
+    "name": "roll_06"
+   },
+   {
+    "tick": 620,
+    "do": "shot",
+    "name": "roll_07"
+   },
+   {
+    "tick": 680,
+    "do": "shot",
+    "name": "roll_08"
+   },
+   {
+    "tick": 740,
+    "do": "shot",
+    "name": "roll_09"
+   },
+   {
+    "tick": 800,
+    "do": "shot",
+    "name": "roll_10"
+   },
+   {
+    "tick": 860,
+    "do": "shot",
+    "name": "roll_11"
+   },
+   {
+    "tick": 920,
+    "do": "shot",
+    "name": "roll_12"
+   },
+   {
+    "tick": 980,
+    "do": "shot",
+    "name": "roll_13"
+   },
+   {
+    "tick": 1040,
+    "do": "shot",
+    "name": "roll_14"
+   },
+   {
+    "tick": 1100,
+    "do": "shot",
+    "name": "roll_15"
+   },
+   {
+    "tick": 1160,
+    "do": "shot",
+    "name": "roll_16"
+   },
+   {
+    "tick": 1220,
+    "do": "shot",
+    "name": "roll_17"
+   },
+   {
+    "tick": 1280,
+    "do": "shot",
+    "name": "roll_18"
+   },
+   {
+    "tick": 1340,
+    "do": "shot",
+    "name": "roll_19"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 1450
+ }
+]
