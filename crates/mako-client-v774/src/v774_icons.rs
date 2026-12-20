@@ -13,6 +13,8 @@ use serde_json::Value;
 
 const SIZE: usize = ICON_SIZE as usize;
 const MAX_PARENTS: usize = 16;
+/// The dragon head item's jaw, at rest.
+const DRAGON_ITEM_JAW: f32 = 0.2;
 const WHITE: u32 = 0xff_ffff;
 const DEFAULT_GRASS: u32 = 0x7c_bd6b;
 const DEFAULT_FOLIAGE: u32 = 0x59_ae30;
@@ -708,7 +710,7 @@ fn bed_elements(texture: &str) -> Vec<Value> {
 
 /// The boxes of a special item model (the entity models the GUI draws itself), with the
 /// texture they use, or `None` for kinds that are not drawn yet.
-fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
+fn special_elements(read: &mut Reader, kind: &str, node: &Value) -> Option<Vec<Value>> {
     let named = |folder: &str| -> Option<String> {
         let name = strip_namespace(node.get("texture")?.as_str()?).to_string();
         Some(format!("{folder}/{name}"))
@@ -730,13 +732,64 @@ fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
                 net_box([0.0, 4.0, 0.0], [16.0, 16.0, 16.0], [0.0, 0.0], &t),
             ])
         }
+        "player_head" => head_elements(read, "player_head"),
+        "head" => {
+            let kind = strip_namespace(node.get("kind")?.as_str()?);
+            head_elements(read, &format!("{kind}_head"))
+        }
         _ => None,
     }
 }
 
+/// The faces of a skull item: the model the block and worn heads use (`worn_skull_quads`, the
+/// dragon's boxes), each face with its own frame, uvs scaled by the texture's real size (the
+/// skeleton, wither skeleton and creeper textures are 64 by 32, the dragon's 256 by 256).
+fn head_elements(read: &mut Reader, block: &str) -> Option<Vec<Value>> {
+    use mako_render::v774::block_entities as be;
+    let skull = be::skull_of(block)?;
+    let quads = if skull.tile == be::DRAGON_TILE {
+        be::worn_dragon_quads(DRAGON_ITEM_JAW)
+    } else {
+        be::worn_skull_quads(skull, skull.tile == be::PLAYER_TILE)
+    };
+    let image = load_texture(read, skull.tile)?;
+    let (tw, th) = (image.width as f32, image.height as f32);
+    let sub = |a: Vec3, b: Vec3| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    Some(
+        quads
+            .iter()
+            .map(|quad| {
+                let name = match quad.direction {
+                    be::UP => "up",
+                    be::DOWN => "down",
+                    be::NORTH => "north",
+                    be::SOUTH => "south",
+                    be::EAST => "east",
+                    _ => "west",
+                };
+                let [tl, bl, _, tr] = quad.corners;
+                let (uv0, uv2) = (quad.uvs[0], quad.uvs[2]);
+                let rect = [uv0[0], uv0[1], uv2[0] - uv0[0], uv2[1] - uv0[1]];
+                let mut face = frame_face([0.0; 4], skull.tile, tl, sub(tr, tl), sub(bl, tl));
+                face["uv"] = serde_json::json!([
+                    rect[0] / tw * 16.0,
+                    rect[1] / th * 16.0,
+                    (rect[0] + rect[2]) / tw * 16.0,
+                    (rect[1] + rect[3]) / th * 16.0,
+                ]);
+                serde_json::json!({
+                    "from": [0.0, 0.0, 0.0],
+                    "to": [16.0, 16.0, 16.0],
+                    "faces": { name: face },
+                })
+            })
+            .collect(),
+    )
+}
+
 /// The first `special` node of an item definition with a model kind we can draw: its base
 /// model id and the boxes.
-fn pick_special(node: &Value) -> Option<(String, Vec<Value>)> {
+fn pick_special(read: &mut Reader, node: &Value) -> Option<(String, Vec<Value>)> {
     if node
         .get("type")
         .and_then(Value::as_str)
@@ -746,10 +799,10 @@ fn pick_special(node: &Value) -> Option<(String, Vec<Value>)> {
         let base = node.get("base")?.as_str()?.to_string();
         let model = node.get("model")?;
         let kind = strip_namespace(model.get("type")?.as_str()?);
-        return Some((base, special_elements(kind, model)?));
+        return Some((base, special_elements(read, kind, model)?));
     }
     for key in ["fallback", "on_false", "on_true"] {
-        if let Some(found) = node.get(key).and_then(pick_special) {
+        if let Some(found) = node.get(key).and_then(|n| pick_special(read, n)) {
             return Some(found);
         }
     }
@@ -760,7 +813,7 @@ fn pick_special(node: &Value) -> Option<(String, Vec<Value>)> {
             .into_iter()
             .flatten()
         {
-            if let Some(found) = pick_special(entry.get("model").unwrap_or(entry)) {
+            if let Some(found) = pick_special(read, entry.get("model").unwrap_or(entry)) {
                 return Some(found);
             }
         }
@@ -778,7 +831,7 @@ pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
     let definition = read_json(read, &asset_path(item, "items", "json"));
     if let Some((base, elements)) = definition
         .as_ref()
-        .and_then(|json| pick_special(json.get("model")?))
+        .and_then(|json| pick_special(&mut *read, json.get("model")?))
     {
         let mut model = resolve_model(read, &base, 0)?;
         model.elements = elements;
@@ -1233,5 +1286,34 @@ mod tests {
         let (mut icons, _) = icons_with_slots(2);
         assert_eq!(icons.slot("minecraft:apple", &mut |_, _| false), None);
         assert_eq!(icons.slot("minecraft:apple", &mut |_, _| true), None);
+    }
+    #[test]
+    fn skull_items_draw_their_model_with_the_texture_size_of_each_skull() {
+        let definition = |kind: &str| {
+            format!(
+                r#"{{"model":{{"type":"minecraft:special","base":"minecraft:item/template_skull","model":{{"type":"minecraft:head","kind":"{kind}"}}}}}}"#
+            )
+            .into_bytes()
+        };
+        let mut read = files(&[
+            (
+                "assets/minecraft/items/skeleton_skull.json",
+                definition("skeleton"),
+            ),
+            (
+                "assets/minecraft/models/item/template_skull.json",
+                br#"{"display":{"gui":{"rotation":[30,45,0],"translation":[0,3,0],"scale":[1,1,1]}}}"#.to_vec(),
+            ),
+            (
+                "assets/minecraft/textures/entity/skeleton/skeleton.png",
+                png(64, 32, [200, 100, 50, 255]),
+            ),
+        ]);
+        let icon = build_icon(&mut read, "minecraft:skeleton_skull").expect("a skull icon");
+        let drawn = icon.rgba.chunks(4).filter(|p| p[3] == 255).count();
+        assert!(
+            drawn > 600,
+            "the head covers a good part of the cell: {drawn}"
+        );
     }
 }
