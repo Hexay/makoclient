@@ -1,0 +1,66 @@
+{
+ "name": "10_death_mob_zombie",
+ "all_packets": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "setworldspawn 0 4 0",
+    "gamemode survival @p",
+    "difficulty normal",
+    "summon minecraft:zombie 2.5 4 0.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[\"k\"]}"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "damage @p 1000 minecraft:mob_attack by @e[tag=k,limit=1]"
+   ]
+  },
+  {
+   "tick": 55,
+   "respawn": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[tag=k]",
+  "gamemode creative @p"
+ ]
+}
