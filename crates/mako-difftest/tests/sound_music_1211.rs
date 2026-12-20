@@ -456,3 +456,67 @@ fn default_music_waits_settle_near_twelve_thousand_two_hundred_ticks() -> Result
     }
     Ok(())
 }
+
+/// Real tracks in the other dimensions (`scenarios/1.21.11-sound-dimension-open`, the sound
+/// system open): the Nether asks for its biome's track a hundred ticks after the usual one was
+/// stopped by the dimension change, and the End plays the dragon track during the fight and the
+/// End track a hundred ticks after the fight ends. Ours picks the same tracks and waits the
+/// same hundred ticks.
+#[test]
+fn nether_and_end_tracks_follow_the_real_client() -> Result<()> {
+    let nether = read("open_nether")?;
+    let starts = nether["starts"].as_array().ok_or("starts")?;
+    assert_eq!(starts[1][1], "minecraft:music.nether.nether_wastes");
+    let wanted = choose(&Situation {
+        in_world: true,
+        biome: Some("nether_wastes"),
+        ..Situation::default()
+    })
+    .ok_or("nothing")?;
+    assert_eq!(format!("minecraft:{}", wanted.track.event), starts[1][1]);
+    let end = read("open_end_fight")?;
+    let starts = end["starts"].as_array().ok_or("starts")?;
+    let fight = choose(&Situation {
+        in_world: true,
+        in_end: true,
+        boss_music: true,
+        biome: Some("the_end"),
+        ..Situation::default()
+    })
+    .ok_or("nothing")?;
+    let after = choose(&Situation {
+        in_world: true,
+        in_end: true,
+        biome: Some("the_end"),
+        ..Situation::default()
+    })
+    .ok_or("nothing")?;
+    assert_eq!(format!("minecraft:{}", fight.track.event), starts[0][1]);
+    assert_eq!(format!("minecraft:{}", after.track.event), starts[1][1]);
+    // The real manager drops the finished track (wait 99 that tick) and starts the next 100
+    // ticks later; ours, ticked from the same state, starts on its hundredth tick.
+    for trace in [&nether, &end] {
+        let transitions = trace["transitions"].as_array().ok_or("transitions")?;
+        let dropped = transitions
+            .iter()
+            .find(|t| t[1].is_null() && t[0].as_i64() > Some(0))
+            .ok_or("no drop")?;
+        assert_eq!(dropped[2], 99);
+        let next = trace["starts"][1][0].as_i64().ok_or("tick")?;
+        assert_eq!(next - dropped[0].as_i64().ok_or("tick")?, 100);
+    }
+    let mut manager = TrackMusic::new();
+    manager.stopped_outside();
+    let mut roll = |min: i32, _max: i32| min;
+    manager.set_frequency(Frequency::Constant, Some(&Track::END), &mut roll);
+    let mut gap = 0;
+    while manager
+        .tick(Some(&Track::END), 1.0, false, &mut roll)
+        .start
+        .is_none()
+    {
+        gap += 1;
+    }
+    assert_eq!(gap, 100);
+    Ok(())
+}
