@@ -3489,10 +3489,10 @@ impl Game {
                     .as_ref()
                     .and_then(|session| parse_uuid(&session.uuid))
                     .unwrap_or(own_default_uuid);
-                let [x, y, z] = self.local.eye().to_array().map(|v| v.floor() as i32);
-                let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
-                    f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
-                });
+                let brightness = self.entities.hand_brightness(
+                    &self.world,
+                    Vec3::from_array(self.local.eye().to_array().map(|v| v as f32)),
+                );
                 let frame = self.local.hand_frame();
                 let off = self.local.off_hand_frame();
                 let name = |slot: &Slot| {

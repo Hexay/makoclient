@@ -1519,6 +1519,13 @@ impl EntitiesV774Client {
         self.light_at(world, pos, 1.0).0
     }
 
+    /// The brightness of the first-person hand at the eye: the entity lightmap, so the hand dims
+    /// with the time of day like the real client's (it was sky or block level over 15, which
+    /// stayed bright at night).
+    pub fn hand_brightness(&self, world: &World, eye: Vec3) -> f32 {
+        self.light_at(world, eye, 0.0).0
+    }
+
     /// Names the network id of the `minecraft:scale` attribute (see `LocalPlayer::scale_attribute_id`).
     pub fn set_scale_attribute(&mut self, id: Option<i32>) {
         self.scale_attribute = id;
