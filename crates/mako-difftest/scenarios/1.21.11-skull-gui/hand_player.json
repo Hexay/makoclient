@@ -1,0 +1,58 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "armor": [],
+ "name": "hand_player",
+ "inventory": [],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:zombie_head",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:player_head",
+   "count": 1
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:dragon_head",
+   "count": 1
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:piglin_head",
+   "count": 1
+  }
+ ],
+ "events": [],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "hand"
+  }
+ ],
+ "selected": 1
+}
