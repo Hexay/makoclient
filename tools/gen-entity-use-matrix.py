@@ -6,7 +6,11 @@ blocks ahead of the player, for every mob and item pair of the lists below that 
 `1.21.11-entity-use` set does not hold yet. The height of each mob is taken from the existing
 scenarios (the crosshair has to cross its box).
 
-    python3 -I tools/gen-entity-use-matrix.py [outdir [part count]]
+    python3 -I tools/gen-entity-use-matrix.py [outdir [part count [variant]]]
+
+`variant` is `adult` (the default), `baby`, `owned` (cat, parrot, wolf owned by the player) or
+`tamed` (the horse family tamed): the same items against the baby, owned or tamed mobs of the
+existing scenarios.
 """
 import json
 import sys
@@ -22,12 +26,22 @@ ITEMS = [
 ]
 
 
-def known():
+VARIANTS = {
+    "adult": ({}, 501),
+    "baby": ({"baby": True}, 2001),
+    "owned": ({"owned": True}, 4001),
+    "tamed": ({"tamed": True}, 4501),
+}
+
+
+def known(extra):
     heights, pairs = {}, set()
     for path in sorted(EXISTING.glob("*.json")):
         d = json.loads(path.read_text())
         entities = d.get("entities", [])
-        if len(entities) != 1 or set(entities[0]) - {"type", "x", "y", "z", "name", "floating"}:
+        if len(entities) != 1 or set(entities[0]) - {"type", "x", "y", "z", "name", "floating"} - set(extra):
+            continue
+        if any(entities[0].get(k) != v for k, v in extra.items()):
             continue
         e = entities[0]
         if e.get("type") != "mob" or e.get("name") is None:
@@ -41,7 +55,7 @@ def known():
     return heights, pairs
 
 
-def scenario(mob, y, item):
+def scenario(mob, y, item, extra, variant):
     out = {
         "wire": True,
         "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
@@ -52,8 +66,8 @@ def scenario(mob, y, item):
             {"ticks": 1, "keys": "V"},
             {"ticks": 8, "keys": ""},
         ],
-        "name": f"matrix_{mob}_{item or 'empty'}",
-        "entities": [{"type": "mob", "x": 0.5, "y": y, "z": 2.2, "name": f"minecraft:{mob}", "floating": True}],
+        "name": f"matrix_{variant + '_' if extra else ''}{mob}_{item or 'empty'}",
+        "entities": [{"type": "mob", "x": 0.5, "y": y, "z": 2.2, "name": f"minecraft:{mob}", "floating": True, **extra}],
     }
     if item:
         out["hotbar"] = [{"slot": 0, "item": f"minecraft:{item}", "count": 1}]
@@ -62,7 +76,9 @@ def scenario(mob, y, item):
 
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "crates/mako-difftest/scenarios/1.21.11-entity-use-matrix")
-    heights, pairs = known()
+    variant = sys.argv[4] if len(sys.argv) > 4 else "adult"
+    extra, first = VARIANTS[variant]
+    heights, pairs = known(extra)
     todo = [(m, i) for m in sorted(heights) for i in ITEMS if (m, i) not in pairs]
     parts = int(sys.argv[3]) if len(sys.argv) > 3 else 1
     part = int(sys.argv[2]) if len(sys.argv) > 2 else 0
@@ -70,8 +86,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*.json"):
         old.unlink()
-    for n, (mob, item) in enumerate(todo, start=501 + part * 500):
-        s = scenario(mob, heights[mob], item)
+    for n, (mob, item) in enumerate(todo, start=first + part * 500):
+        s = scenario(mob, heights[mob], item, extra, variant)
         (out / f"{n}_{s['name']}.json").write_text(json.dumps(s, indent=1) + "\n")
     print(len(heights), "mobs,", len(todo), "scenarios")
 
