@@ -3227,10 +3227,18 @@ public final class Oracle {
 				case "furnace" -> new FurnaceMenu(id, inventory);
 				case "blast_furnace" -> new BlastFurnaceMenu(id, inventory);
 				case "smoker" -> new SmokerMenu(id, inventory);
-				case "anvil" -> new AnvilMenu(id, inventory);
+				case "anvil" -> window.pos == null ? new AnvilMenu(id, inventory)
+						: new AnvilMenu(id, inventory, net.minecraft.world.inventory.ContainerLevelAccess.create(
+								player.level(), new BlockPos(window.pos[0], window.pos[1], window.pos[2])));
+				case "grindstone" -> window.pos == null ? new net.minecraft.world.inventory.GrindstoneMenu(id, inventory)
+						: new net.minecraft.world.inventory.GrindstoneMenu(id, inventory,
+								net.minecraft.world.inventory.ContainerLevelAccess.create(
+										player.level(), new BlockPos(window.pos[0], window.pos[1], window.pos[2])));
 				case "enchanting" -> new EnchantmentMenu(id, inventory);
 				case "brewing" -> new BrewingStandMenu(id, inventory);
-				case "smithing" -> new SmithingMenu(id, inventory);
+				case "smithing" -> window.pos == null ? new SmithingMenu(id, inventory)
+						: new SmithingMenu(id, inventory, net.minecraft.world.inventory.ContainerLevelAccess.create(
+								player.level(), new BlockPos(window.pos[0], window.pos[1], window.pos[2])));
 				case "crafting" -> window.pos == null ? new CraftingMenu(id, inventory)
 						: new CraftingMenu(id, inventory, net.minecraft.world.inventory.ContainerLevelAccess.create(
 								player.level(), new BlockPos(window.pos[0], window.pos[1], window.pos[2])));

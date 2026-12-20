@@ -1,0 +1,93 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamemode survival @p",
+    "xp add @p 40 levels"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "setblock 0 4 3 minecraft:anvil"
+   ]
+  },
+  {
+   "tick": 4,
+   "open": {
+    "kind": "anvil",
+    "rows": 3,
+    "title": "Test",
+    "items": [
+     {
+      "slot": 0,
+      "item": "minecraft:iron_sword",
+      "damage": 100
+     },
+     {
+      "slot": 1,
+      "item": "minecraft:iron_ingot",
+      "count": 2
+     }
+    ],
+    "pos": [
+     0,
+     4,
+     3
+    ]
+   }
+  },
+  {
+   "tick": 10,
+   "ui": {
+    "mouse": "press",
+    "button": 0,
+    "slot": 2
+   }
+  },
+  {
+   "tick": 11,
+   "ui": {
+    "mouse": "release",
+    "button": 0,
+    "slot": 2
+   }
+  }
+ ],
+ "cleanup": [
+  "gamemode creative @p",
+  "fill -8 4 -8 8 30 60 minecraft:air"
+ ],
+ "name": "anvil_use_again",
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}
