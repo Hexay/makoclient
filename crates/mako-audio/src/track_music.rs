@@ -181,6 +181,8 @@ impl TrackMusic {
         }
         self.gain = self.gain.clamp(0.0, 1.0);
         if self.gain <= SNAP {
+            // The real manager's volume is exactly zero when it drops the track.
+            self.gain = 0.0;
             self.playing = None;
             self.countdown = self.countdown.saturating_add(STOP_PENALTY);
             return true;
