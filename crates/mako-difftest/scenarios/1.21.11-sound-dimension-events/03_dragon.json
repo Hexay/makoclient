@@ -50,5 +50,20 @@
   "kill @e[type=!player]"
  ],
  "wire": true,
- "received_wire": true
+ "received_wire": true,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ]
 }

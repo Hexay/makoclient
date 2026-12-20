@@ -52,5 +52,20 @@
  "music": true,
  "options": {
   "musicFrequency": 2.0
- }
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ]
 }
