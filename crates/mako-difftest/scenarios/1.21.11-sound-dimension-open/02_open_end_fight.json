@@ -29,13 +29,13 @@
    ]
   },
   {
-   "tick": 500,
+   "tick": 550,
    "commands": [
     "kill @e[type=minecraft:ender_dragon]"
    ]
   },
   {
-   "tick": 1500,
+   "tick": 1550,
    "commands": [
     "execute as @a in minecraft:overworld run tp @s 0.5 4 0.5"
    ]
@@ -43,7 +43,7 @@
  ],
  "steps": [
   {
-   "ticks": 1520,
+   "ticks": 1570,
    "keys": ""
   }
  ],

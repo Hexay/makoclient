@@ -16,38 +16,38 @@
    ]
   },
   {
-   "tick": 20,
+   "tick": 70,
    "commands": [
     "execute in minecraft:the_nether run fill -8 99 -8 8 99 20 minecraft:stone",
     "execute in minecraft:the_nether run fill -8 100 -8 8 110 20 minecraft:air"
    ]
   },
   {
-   "tick": 25,
+   "tick": 75,
    "commands": [
     "execute in minecraft:the_nether run fill -1 100 6 2 104 6 minecraft:obsidian",
     "execute in minecraft:the_nether run fill 0 101 6 1 103 6 minecraft:nether_portal[axis=x]"
    ]
   },
   {
-   "tick": 29,
+   "tick": 79,
    "commands": [
     "execute as @a in minecraft:the_nether run tp @s 0.5 100 3.5 0 0"
    ]
   },
   {
-   "tick": 31,
+   "tick": 81,
    "commands": [
     "gamemode survival @p",
     "effect give @p minecraft:resistance 1000000 4 true"
    ]
   },
   {
-   "tick": 35,
+   "tick": 85,
    "commands": []
   },
   {
-   "tick": 300,
+   "tick": 350,
    "commands": [
     "gamemode creative @p"
    ]
@@ -55,7 +55,7 @@
  ],
  "steps": [
   {
-   "ticks": 360,
+   "ticks": 410,
    "keys": ""
   }
  ],

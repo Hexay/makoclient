@@ -16,27 +16,27 @@
    ]
   },
   {
-   "tick": 20,
+   "tick": 70,
    "commands": [
     "execute in minecraft:the_nether run fill -8 99 -8 8 99 20 minecraft:stone",
     "execute in minecraft:the_nether run fill -8 100 -8 8 110 20 minecraft:air"
    ]
   },
   {
-   "tick": 29,
+   "tick": 79,
    "commands": [
     "execute as @a in minecraft:the_nether run tp @s 0.5 100 0.5"
    ]
   },
   {
-   "tick": 40,
+   "tick": 90,
    "commands": [
     "execute in minecraft:the_nether run setblock 2 100 2 minecraft:wet_sponge",
     "execute in minecraft:the_nether run setblock 4 100 2 minecraft:wet_sponge"
    ]
   },
   {
-   "tick": 100,
+   "tick": 150,
    "commands": [
     "execute as @a in minecraft:overworld run tp @s 0.5 4 0.5"
    ]
@@ -44,7 +44,7 @@
  ],
  "steps": [
   {
-   "ticks": 110,
+   "ticks": 160,
    "keys": ""
   }
  ],

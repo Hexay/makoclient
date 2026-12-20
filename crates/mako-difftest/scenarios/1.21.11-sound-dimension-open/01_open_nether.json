@@ -15,26 +15,26 @@
    ]
   },
   {
-   "tick": 20,
+   "tick": 70,
    "commands": [
     "execute in minecraft:the_nether run fill -4 99 -4 4 99 4 minecraft:stone",
     "execute in minecraft:the_nether run fill -4 100 -4 4 110 4 minecraft:air"
    ]
   },
   {
-   "tick": 29,
+   "tick": 79,
    "commands": [
     "execute as @a in minecraft:the_nether run tp @s 0.5 100 0.5"
    ]
   },
   {
-   "tick": 30,
+   "tick": 80,
    "commands": [
     "stopsound @a music"
    ]
   },
   {
-   "tick": 400,
+   "tick": 450,
    "commands": [
     "execute as @a in minecraft:overworld run tp @s 0.5 4 0.5"
    ]
@@ -42,7 +42,7 @@
  ],
  "steps": [
   {
-   "ticks": 500,
+   "ticks": 550,
    "keys": ""
   }
  ],
