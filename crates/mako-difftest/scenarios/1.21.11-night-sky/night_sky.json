@@ -1,0 +1,352 @@
+{
+ "name": "night_sky",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 4.0
+ },
+ "cleanup": [
+  "time set 6000",
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    30
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    4
+   ],
+   "to": [
+    -2,
+    3,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    10
+   ],
+   "to": [
+    6,
+    6,
+    13
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    16
+   ],
+   "to": [
+    -5,
+    6,
+    16
+   ],
+   "state": "minecraft:oak_log[axis=y]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "fillbiome -16 0 -12 16 12 34 minecraft:plains",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:pig 0 4 8 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "time set 12000"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "time set 12500"
+   ]
+  },
+  {
+   "tick": 74,
+   "commands": [
+    "time set 13000"
+   ]
+  },
+  {
+   "tick": 98,
+   "commands": [
+    "time set 13500"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "time set 14000"
+   ]
+  },
+  {
+   "tick": 146,
+   "commands": [
+    "time set 16000"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "time set 18000"
+   ]
+  },
+  {
+   "tick": 194,
+   "commands": [
+    "time set 20000"
+   ]
+  },
+  {
+   "tick": 218,
+   "commands": [
+    "time set 22000"
+   ]
+  },
+  {
+   "tick": 242,
+   "commands": [
+    "time set 22500"
+   ]
+  },
+  {
+   "tick": 266,
+   "commands": [
+    "time set 23000"
+   ]
+  },
+  {
+   "tick": 290,
+   "commands": [
+    "time set 23500"
+   ]
+  },
+  {
+   "tick": 314,
+   "commands": [
+    "time set 24000"
+   ]
+  },
+  {
+   "tick": 338,
+   "commands": [
+    "time set 24500"
+   ]
+  },
+  {
+   "tick": 362,
+   "commands": [
+    "time set 25000"
+   ]
+  },
+  {
+   "tick": 386,
+   "commands": [
+    "time set 26000"
+   ]
+  },
+  {
+   "tick": 410,
+   "commands": [
+    "time set 42000"
+   ]
+  },
+  {
+   "tick": 434,
+   "commands": [
+    "time set 66000"
+   ]
+  },
+  {
+   "tick": 458,
+   "commands": [
+    "time set 90000"
+   ]
+  },
+  {
+   "tick": 482,
+   "commands": [
+    "time set 114000"
+   ]
+  },
+  {
+   "tick": 506,
+   "commands": [
+    "time set 138000"
+   ]
+  },
+  {
+   "tick": 530,
+   "commands": [
+    "time set 162000"
+   ]
+  },
+  {
+   "tick": 554,
+   "commands": [
+    "time set 186000"
+   ]
+  },
+  {
+   "tick": 578,
+   "commands": [
+    "time set 18000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t6000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t12000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t12500"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t13000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t13500"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t14000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t16000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t18000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t20000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t22000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t22500"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t23000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t23500"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t24000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t24500"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t25000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t26000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t42000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t66000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t90000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t114000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t138000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t162000"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t186000"
+  },
+  {
+   "ticks": 300,
+   "keys": "",
+   "screenshot": "t18000_long"
+  }
+ ]
+}
