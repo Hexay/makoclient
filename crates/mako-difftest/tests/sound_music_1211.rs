@@ -272,3 +272,47 @@ fn first_waits_follow_the_frequency_option() -> Result<()> {
     assert_eq!(waited, 12_000);
     Ok(())
 }
+
+/// The music volume fades with the sound system open (OpenAL Soft's null backend, scenario
+/// `1.21.11-sound-music-open`): in the pale garden (target 0, ticks 302 to 601) the real gain
+/// shrinks by 3 % of itself every tick, and when the biome is left it grows by its own value
+/// clamped to 0.0005..0.005 a tick. Ours is the same series, tick by tick.
+#[test]
+fn the_music_volume_fades_as_in_vanilla_1_21_11() -> Result<()> {
+    let trace = read("open_fade")?;
+    let series = trace["series"].as_array().ok_or("series")?;
+    let mut manager = TrackMusic::new();
+    manager.stopped_outside();
+    let mut roll = |min: i32, _max: i32| min;
+    manager.set_frequency(Frequency::Constant, Some(&Track::GAME), &mut roll);
+    let mut started = false;
+    for _ in 0..200 {
+        started |= manager
+            .tick(Some(&Track::GAME), 1.0, false, &mut roll)
+            .start
+            .is_some();
+        if started {
+            break;
+        }
+    }
+    assert!(started);
+    let mut compared = 0;
+    for row in series {
+        let tick = row[0].as_i64().ok_or("tick")?;
+        let real = f32::from_bits(u32::from_str_radix(row[1].as_str().ok_or("gain")?, 16)?);
+        let target = if (302..=601).contains(&tick) {
+            0.0
+        } else {
+            1.0
+        };
+        manager.tick(Some(&Track::GAME), target, true, &mut roll);
+        let ours = manager.gain();
+        assert!(
+            (ours - real).abs() <= real.max(1e-6) * 2e-5,
+            "tick {tick}: ours {ours}, real {real}"
+        );
+        compared += 1;
+    }
+    assert!(compared > 300);
+    Ok(())
+}
