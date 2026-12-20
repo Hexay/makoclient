@@ -129,6 +129,14 @@ pub fn rain_light(rain: f32, thunder: f32) -> (f32, f32) {
     )
 }
 
+/// How much of the sky light the red and green channels keep in the 1.21.11 lightmap, against the
+/// time of day brightness `sun` (0.2 at night, 1.0 by day). Fitted to real frames of a flat scene
+/// (`1.21.11-night-sky`, white concrete, stone and a pig at 14 times of day): the old
+/// `sun * 0.65 + 0.35` was 16 to 24 % too bright from dusk to dawn. Blue keeps its curve.
+pub fn sky_rg_scale(sun: f32) -> f32 {
+    0.413 + 0.587 * ((sun - 0.2) / 0.8).clamp(0.0, 1.0).powf(1.4)
+}
+
 pub fn light_brightness(level: u8, ambient: f32) -> f32 {
     let dark = 1.0 - f32::from(level.min(15)) / 15.0;
     (1.0 - dark) / (dark * 3.0 + 1.0) * (1.0 - ambient) + ambient
@@ -1285,7 +1293,7 @@ impl Lighting {
         let (s, s_rg) = if modern {
             (
                 self.level(f32::from(sky) * self.sky_b) * time,
-                self.level(f32::from(sky) * self.sky_rg) * time * (self.sun * 0.65 + 0.35),
+                self.level(f32::from(sky) * self.sky_rg) * time * sky_rg_scale(self.sun),
             )
         } else {
             let s = self.level(f32::from(sky)) * time;
@@ -1327,11 +1335,10 @@ impl Lighting {
             *out = (c * 0.96 + 0.03).clamp(0.0, 1.0);
         }
         if modern {
-            // Measured on pig bodies in the real client (`light_sky_night`, `light_block_night`):
-            // at night the real colour is about 5 % lower than the curve above, and 10 to 19 %
-            // lower for sky light 13 to 15; by day it matches.
             let night = (1.0 - self.sun).clamp(0.0, 1.0);
-            let k = 1.0 - night * (0.05 + 0.035 * (f32::from(sky) - 11.0).max(0.0));
+            // Block light at night is about 5 % lower than the curve (pig bodies in the real
+            // client, `light_block_night`); the sky part has its own night curve above.
+            let k = 1.0 - night * 0.05 * (1.0 - f32::from(sky.min(15)) / 15.0);
             // Blue by block light at night: a further 5 % lower for levels 6 to 12
             // (`light_block_night` real / ours blue 0.91 to 0.95 there, 0.99 to 1.03 elsewhere),
             // fading in over levels 3 to 6 and out over 12 to 14.
@@ -1383,9 +1390,14 @@ mod lighting_tests {
         // Block light only: 5 % lower at night, as measured on the real client.
         let (d, n) = (day.light(0, 8), night.light(0, 8));
         assert!((n[0] / d[0] - 0.95).abs() < 0.01, "{d:?} {n:?}");
-        // High sky light drops further at night.
+        // Full sky light at night keeps about 0.27 of red and 0.5 of blue (real white concrete:
+        // 54 of 199 and 98 of 200).
         let (hd, hn) = (day.light(15, 0), night.light(15, 0));
-        assert!(hn[0] / hd[0] < 0.2, "{hd:?} {hn:?}");
+        assert!(
+            hn[0] / hd[0] < 0.35 && hn[0] / hd[0] > 0.25,
+            "{hd:?} {hn:?}"
+        );
+        assert!(hn[2] / hd[2] > 0.4, "{hd:?} {hn:?}");
         assert_eq!(day.light(15, 0), Lighting { sun: 1.0, ..day }.light(15, 0));
         // Blue by block light is a further 5 % lower at night in the middle levels only.
         let ratio = |block: u8| {
@@ -1410,6 +1422,18 @@ mod lighting_tests {
         };
         assert_eq!(night.at(&world, point), night.light(15, 0));
         assert!(night.at(&world, point)[2] < Lighting::FULL.at(&world, point)[2]);
+    }
+
+    #[test]
+    fn the_red_green_sky_scale_runs_from_a_dim_night_to_full_day() {
+        assert!((sky_rg_scale(0.2) - 0.413).abs() < 1e-4);
+        assert!((sky_rg_scale(1.0) - 1.0).abs() < 1e-4);
+        let mut last = 0.0;
+        for step in 0..=16 {
+            let v = sky_rg_scale(0.2 + 0.05 * step as f32);
+            assert!(v >= last);
+            last = v;
+        }
     }
 
     #[test]

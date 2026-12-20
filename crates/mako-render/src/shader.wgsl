@@ -112,6 +112,14 @@ fn level_brightness(level: f32) -> f32 {
     return (b / (4.0 - 3.0 * b)) * (1.0 - ambient) + ambient;
 }
 
+// How much of the sky light the red and green channels keep in the 1.21.11 lightmap, against the
+// time of day brightness `sun` (0.2 at night, 1.0 by day): fitted to real frames of a flat scene
+// at 14 times of day (`1.21.11-night-sky`), where the old (sun * 0.65 + 0.35) was 16 to 24 % too
+// bright from dusk to dawn.
+fn sky_rg_scale(sun: f32) -> f32 {
+    return 0.413 + 0.587 * pow(clamp((sun - 0.2) / 0.8, 0.0, 1.0), 1.4);
+}
+
 fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     let sun = frame.light.x;
     let modern = frame.extra.w > 0.0;
@@ -119,7 +127,7 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     // The 1.21.11 lightmap scales the sky level per channel with the weather before the curve.
     let s = level_brightness(select(sky, sky * frame.eye.w, modern)) * time;
     let b = level_brightness(block) * (frame.light.w * 0.1 + 1.5);
-    let s_rg = select(s * (sun * 0.65 + 0.35), level_brightness(sky * frame.extra.w) * time * (sun * 0.65 + 0.35), modern);
+    let s_rg = select(s * (sun * 0.65 + 0.35), level_brightness(sky * frame.extra.w) * time * sky_rg_scale(sun), modern);
     var warm = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
     if modern {
         // The 1.21.11 torch tint measured on the real client: green 0.65 and blue 0.41 minus 0.14 per
