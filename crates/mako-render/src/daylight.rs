@@ -134,7 +134,7 @@ pub fn rain_light(rain: f32, thunder: f32) -> (f32, f32) {
 /// (`1.21.11-night-sky`, white concrete, stone and a pig at 14 times of day): the old
 /// `sun * 0.65 + 0.35` was 16 to 24 % too bright from dusk to dawn. Blue keeps its curve.
 pub fn sky_rg_scale(sun: f32) -> f32 {
-    0.413 + 0.587 * ((sun - 0.2) / 0.8).clamp(0.0, 1.0).powf(1.4)
+    0.38 + 0.62 * ((sun - 0.2) / 0.8).clamp(0.0, 1.0).powf(1.4)
 }
 
 pub fn light_brightness(level: u8, ambient: f32) -> f32 {
@@ -1423,7 +1423,7 @@ mod lighting_tests {
 
     #[test]
     fn the_red_green_sky_scale_runs_from_a_dim_night_to_full_day() {
-        assert!((sky_rg_scale(0.2) - 0.413).abs() < 1e-4);
+        assert!((sky_rg_scale(0.2) - 0.38).abs() < 1e-4);
         assert!((sky_rg_scale(1.0) - 1.0).abs() < 1e-4);
         let mut last = 0.0;
         for step in 0..=16 {

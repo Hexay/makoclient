@@ -117,7 +117,7 @@ fn level_brightness(level: f32) -> f32 {
 // at 14 times of day (`1.21.11-night-sky`), where the old (sun * 0.65 + 0.35) was 16 to 24 % too
 // bright from dusk to dawn.
 fn sky_rg_scale(sun: f32) -> f32 {
-    return 0.413 + 0.587 * pow(clamp((sun - 0.2) / 0.8, 0.0, 1.0), 1.4);
+    return 0.38 + 0.62 * pow(clamp((sun - 0.2) / 0.8, 0.0, 1.0), 1.4);
 }
 
 fn lightmap(sky: f32, block: f32) -> vec3<f32> {
