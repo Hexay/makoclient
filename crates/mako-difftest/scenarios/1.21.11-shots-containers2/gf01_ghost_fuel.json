@@ -1,0 +1,285 @@
+{
+ "name": "gf01_ghost_fuel",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:cobblestone",
+   "count": 32
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:diamond",
+   "count": 3
+  },
+  {
+   "slot": 11,
+   "item": "minecraft:oak_planks",
+   "count": 7
+  },
+  {
+   "slot": 26,
+   "item": "minecraft:apple",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "command": "recipe take @p *"
+  },
+  {
+   "tick": 2,
+   "command": "recipe give @p *"
+  },
+  {
+   "tick": 4,
+   "open": {
+    "kind": "furnace",
+    "title": "Furnace",
+    "items": []
+   }
+  },
+  {
+   "tick": 16,
+   "ui": {
+    "mouse": "press",
+    "button": 0,
+    "x": -124,
+    "y": 43
+   }
+  },
+  {
+   "tick": 17,
+   "ui": {
+    "mouse": "release",
+    "button": 0,
+    "x": -124,
+    "y": 43
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "gf01_00"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_01"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_02"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_03"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_04"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_05"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_06"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_07"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_08"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_09"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_10"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_11"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_12"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_13"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_14"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_15"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_16"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_17"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_18"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_19"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_20"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_21"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_22"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_23"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_24"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_25"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_26"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_27"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_28"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_29"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_30"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_31"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_32"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_33"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_34"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gf01_35"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:iron_sword",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:bread",
+   "count": 16
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:torch",
+   "count": 64
+  }
+ ],
+ "wire": true,
+ "harness_furnace_recipes": true,
+ "harness_furnace_book_open": true
+}
