@@ -1,0 +1,87 @@
+{
+ "name": "02_bed_by_day",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "all_packets": true,
+ "received_wire": true,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:red_bed[facing=south,part=foot]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:red_bed[facing=south,part=head]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "difficulty normal",
+    "gamerule spawn_mobs false",
+    "gamerule advance_weather false",
+    "weather clear",
+    "gamemode survival @p",
+    "kill @e[type=!minecraft:player]",
+    "time set noon"
+   ]
+  }
+ ],
+ "cleanup": [
+  "time set noon",
+  "gamemode creative @p"
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": "",
+   "pitch": 55.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 40,
+   "keys": ""
+  }
+ ]
+}
