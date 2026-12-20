@@ -1,0 +1,64 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "bob_view": true,
+ "name": "03_split",
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "still"
+  },
+  {
+   "ticks": 10,
+   "keys": "W",
+   "screenshot": "walk10"
+  },
+  {
+   "ticks": 6,
+   "keys": "W",
+   "screenshot": "walk16"
+  },
+  {
+   "ticks": 12,
+   "keys": "WR",
+   "screenshot": "spr12"
+  },
+  {
+   "ticks": 6,
+   "keys": "WR",
+   "screenshot": "spr18"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "stop6"
+  }
+ ]
+}
