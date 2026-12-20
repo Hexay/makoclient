@@ -684,6 +684,8 @@ pub struct Game {
     shot_last_tick: u32,
     /// Harness ticks the hurt timer has still to run (`harness_tick_clock` scenarios).
     shot_hurt_seconds: f32,
+    /// Scenario ticks not yet run by the particles (`harness_tick_clock`), in seconds.
+    shot_particle_seconds: f32,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     /// Seconds the item glint has scrolled (the oracle's pinned clock in a shot).
@@ -942,6 +944,7 @@ impl Game {
             #[cfg(feature = "dev")]
             shot_last_tick: 0,
             shot_hurt_seconds: 0.0,
+            shot_particle_seconds: 0.0,
             fire_clock: 0.0,
             glint_seconds: 0.0,
             weather: Weather::default(),
@@ -3415,7 +3418,14 @@ impl Game {
         });
         let hit = self.crosshair_hit();
         let target = hit.map(|hit| hit.pos);
-        self.tick_particles(dt, hit);
+        // A scenario on the harness tick clock runs the particles in scenario ticks too (a shot's
+        // frames carry no wall time, so wall-time particles ran too few ticks).
+        let particle_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            std::mem::take(&mut self.shot_particle_seconds)
+        } else {
+            dt
+        };
+        self.tick_particles(particle_dt, hit);
         self.tick_music(dt);
         let (outline, crack) = self.block_overlay(target);
         let debug_snapshot = self.debug.shown().then(|| self.debug_snapshot(target));
@@ -5127,6 +5137,7 @@ impl Game {
                 self.shot_last_tick = frame.tick;
             }
             self.shot_hurt_seconds += behind as f32 * 0.05;
+            self.shot_particle_seconds += behind as f32 * PARTICLE_TICK;
             let pending = f32::from_bits(
                 entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
             );
