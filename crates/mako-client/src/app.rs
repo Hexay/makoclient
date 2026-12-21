@@ -4524,6 +4524,7 @@ impl App {
             vignette,
             portal,
             sleep,
+            freeze: None,
         }
     }
 
