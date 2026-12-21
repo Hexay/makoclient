@@ -4,6 +4,8 @@ use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use mako_world::Medium;
 
+use crate::light_texture;
+
 pub const DAY_TICKS: f64 = 24000.0;
 pub const TICKS_PER_SECOND: f64 = 20.0;
 pub const NOON: i64 = 6000;
@@ -1045,7 +1047,8 @@ mod tests {
             "{dark:?}"
         );
         assert!(dark[1] > dark[0] && dark[1] > dark[2]);
-        let lit = end.light(15, 0);
+        assert_eq!(end.light(15, 0), dark, "the End has no sky light");
+        let lit = end.light(0, 15);
         assert!(lit.iter().all(|c| *c > 0.95), "{lit:?}");
     }
 
@@ -1183,6 +1186,7 @@ pub struct Lighting {
     pub flicker: f32,
     pub end: bool,
     pub night_vision: f32,
+    pub fullbright: f32,
     /// The 1.21.11 sky light level scale for red and green, and for blue (`rain_light`); 0.0 is the
     /// 1.8.9 formula, which folds the weather into `sun`.
     pub sky_rg: f32,
@@ -1264,6 +1268,7 @@ impl Lighting {
         flicker: 0.0,
         end: false,
         night_vision: 0.0,
+        fullbright: 0.0,
         sky_rg: 0.0,
         sky_b: 0.0,
     };
@@ -1283,34 +1288,21 @@ impl Lighting {
     }
 
     pub fn light(&self, sky: u8, block: u8) -> [f32; 3] {
-        let modern = self.sky_rg > 0.0;
+        if self.sky_rg <= 0.0 {
+            return light_texture::cell(self, sky, block).map(|c| f32::from(c) / 255.0);
+        }
         let time = self.sun * 0.95 + 0.05;
-        let (s, s_rg) = if modern {
-            (
-                self.level(f32::from(sky) * self.sky_b) * time,
-                self.level(f32::from(sky) * self.sky_rg) * time * (self.sun * 0.65 + 0.35),
-            )
-        } else {
-            let s = self.level(f32::from(sky)) * time;
-            (s, s * (self.sun * 0.65 + 0.35))
-        };
+        let s = self.level(f32::from(sky) * self.sky_b) * time;
+        let s_rg = self.level(f32::from(sky) * self.sky_rg) * time * (self.sun * 0.65 + 0.35);
         let b = self.level(f32::from(block)) * (self.flicker * 0.1 + 1.5);
-        let warm = if modern {
-            // The 1.21.11 torch tint measured on the real client (see shader.wgsl for the
-            // terrain). Entities lit by block light 10 to 15 (pigs in light blocks, `light_block`
-            // scenarios) turn whiter than that: green and blue rise with the level.
-            [
-                b,
-                b * (0.52 + 0.43 * b).max(0.65),
-                b * (0.41 - 0.14 * b).max(0.2 + 0.51 * b),
-            ]
-        } else {
-            [
-                b,
-                b * ((b * 0.6 + 0.4) * 0.6 + 0.4),
-                b * (b * b * 0.6 + 0.4),
-            ]
-        };
+        // The 1.21.11 torch tint measured on the real client (see shader.wgsl for the
+        // terrain). Entities lit by block light 10 to 15 (pigs in light blocks, `light_block`
+        // scenarios) turn whiter than that: green and blue rise with the level.
+        let warm = [
+            b,
+            b * (0.52 + 0.43 * b).max(0.65),
+            b * (0.41 - 0.14 * b).max(0.2 + 0.51 * b),
+        ];
         let base = [s_rg + warm[0], s_rg + warm[1], s + warm[2]];
         let mut mixed = [0.0; 3];
         for ((out, v), end) in mixed.iter_mut().zip(base).zip(END_LIGHT) {
@@ -1320,7 +1312,7 @@ impl Lighting {
             }
             *out = c;
         }
-        let mixed = night_vision_scale(mixed, self.night_vision);
+        let mixed = night_vision_scale(mixed, self.night_vision.max(self.fullbright));
         let mut out = [0.0; 3];
         for (out, c) in out.iter_mut().zip(mixed) {
             let c = c.clamp(0.0, 1.0);
@@ -1329,23 +1321,21 @@ impl Lighting {
             let c = c + (boosted - c) * self.gamma;
             *out = (c * 0.96 + 0.03).clamp(0.0, 1.0);
         }
-        if modern {
-            // Measured on pig bodies in the real client (`light_sky_night`, `light_block_night`):
-            // at night the real colour is about 5 % lower than the curve above, and 10 to 19 %
-            // lower for sky light 13 to 15; by day it matches.
-            let night = (1.0 - self.sun).clamp(0.0, 1.0);
-            let k = 1.0 - night * (0.05 + 0.035 * (f32::from(sky) - 11.0).max(0.0));
-            // Blue by block light at night: a further 5 % lower for levels 6 to 12
-            // (`light_block_night` real / ours blue 0.91 to 0.95 there, 0.99 to 1.03 elsewhere),
-            // fading in over levels 3 to 6 and out over 12 to 14.
-            let b = f32::from(block);
-            let ramp = ((b - 3.0) / 3.0)
-                .clamp(0.0, 1.0)
-                .min(((14.0 - b) / 2.0).clamp(0.0, 1.0));
-            out[0] *= k;
-            out[1] *= k;
-            out[2] *= k * (1.0 - 0.05 * night * ramp);
-        }
+        // Measured on pig bodies in the real client (`light_sky_night`, `light_block_night`):
+        // at night the real colour is about 5 % lower than the curve above, and 10 to 19 %
+        // lower for sky light 13 to 15; by day it matches.
+        let night = (1.0 - self.sun).clamp(0.0, 1.0);
+        let k = 1.0 - night * (0.05 + 0.035 * (f32::from(sky) - 11.0).max(0.0));
+        // Blue by block light at night: a further 5 % lower for levels 6 to 12
+        // (`light_block_night` real / ours blue 0.91 to 0.95 there, 0.99 to 1.03 elsewhere),
+        // fading in over levels 3 to 6 and out over 12 to 14.
+        let b = f32::from(block);
+        let ramp = ((b - 3.0) / 3.0)
+            .clamp(0.0, 1.0)
+            .min(((14.0 - b) / 2.0).clamp(0.0, 1.0));
+        out[0] *= k;
+        out[1] *= k;
+        out[2] *= k * (1.0 - 0.05 * night * ramp);
         out
     }
 }

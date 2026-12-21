@@ -4713,6 +4713,7 @@ dependencies = [
 name = "mako-difftest"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "glam",
  "mako-assets",
  "mako-audio",
@@ -4729,9 +4730,13 @@ dependencies = [
  "mako-render",
  "mako-world",
  "mako-world-v774",
+ "png",
+ "pollster",
+ "rayon",
  "serde_json",
  "sha1",
  "tempfile",
+ "wgpu",
 ]
 
 [[package]]

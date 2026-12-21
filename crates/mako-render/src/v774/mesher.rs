@@ -17,6 +17,8 @@ const PAD: usize = SECTION_SIZE + 2;
 const PAD_LAYER: usize = PAD * PAD;
 const PAD_VOLUME: usize = PAD * PAD * PAD;
 const MODEL_UNITS: u32 = 128;
+/// A tenth of occlusion in the 1/40 steps of the packed model vertex.
+const AO_TENTH: u32 = 4;
 
 const WHITE_TINT: u32 = 0xFF_FFFF;
 const GRASS_TINT: u32 = 0x7C_BD6B;
@@ -638,7 +640,7 @@ impl MesherV774 {
                                     shade: u32::from(quad.shade),
                                     sky: light.sky,
                                     block: light.block,
-                                    ao: light.ao,
+                                    ao: light.ao * AO_TENTH,
                                 }));
                             }
                         }
@@ -771,7 +773,7 @@ impl MesherV774 {
                 ..SectionMesh::default()
             };
         };
-        let tints = self.tinter.palette;
+        let tints = self.tinter.palette[..self.tinter.len].to_vec();
         SectionMesh {
             bounds: vertex_bounds(&vertices),
             vertices,
@@ -901,7 +903,7 @@ fn emit_fluid(
             shade,
             sky: light.sky,
             block: light.block,
-            ao: light.ao,
+            ao: light.ao * AO_TENTH,
         }));
     };
 

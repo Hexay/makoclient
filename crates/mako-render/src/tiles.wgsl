@@ -42,8 +42,17 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     let b = level_brightness(block) * (frame.extra.z * 0.1 + 1.5);
     let s_rg = s * (sun * 0.65 + 0.35);
     let warm = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
-    var c = clamp((vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
-    if frame.extra.x > 0.5 {
+    var c = (vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03;
+    // See light_texture.rs for the real 1.8.9 light.
+    let modern = frame.extra.w > 0.0;
+    if frame.extra.x > 0.5 && !modern {
+        c = vec3<f32>(0.22, 0.28, 0.25) + warm * 0.75;
+    }
+    if frame.extra.y < 0.0 {
+        c = mix(c, c / max(c.r, max(c.g, c.b)), -frame.extra.y);
+    }
+    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    if frame.extra.x > 0.5 && modern {
         c = clamp(vec3<f32>(0.22, 0.28, 0.25) + c * 0.75, vec3<f32>(0.0), vec3<f32>(1.0));
     }
     if frame.extra.y > 0.0 {

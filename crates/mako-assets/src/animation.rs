@@ -80,18 +80,13 @@ fn scaled_frame(strip: &Image, index: u32, tile_size: u32) -> Vec<u8> {
 
 fn tile_origin(atlas: &BlockAtlas, name: &str) -> Option<(u32, u32, u32)> {
     let rect = atlas.tiles.get(name)?;
-    let width = atlas.image.width as f32;
-    let height = atlas.image.height as f32;
-    let x = (rect.u0 * width - 0.5).round();
-    let y = (rect.v0 * height - 0.5).round();
-    let size = ((rect.u1 - rect.u0) * width + 1.0).round();
-    let fits = x >= 0.0
-        && y >= 0.0
-        && size >= 1.0
+    let (width, height) = (atlas.image.width, atlas.image.height);
+    let (x, y, size) = rect.cell(width);
+    let fits = size >= 1
         && x + size <= width
         && y + size <= height
         && atlas.image.rgba.len() >= atlas.image.width as usize * atlas.image.height as usize * 4;
-    fits.then_some((x as u32, y as u32, size as u32))
+    fits.then_some((x, y, size))
 }
 
 pub(crate) fn build(
@@ -285,6 +280,7 @@ mod tests {
                     v1: 1.5 / 4.0,
                 },
             )]),
+            mips: Default::default(),
         }
     }
 

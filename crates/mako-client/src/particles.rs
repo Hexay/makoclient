@@ -169,6 +169,7 @@ fn block_tint(world: &World, at: [i32; 3], state: BlockState) -> [f32; 3] {
         tint::NONE => model_state::model_tint(state.id()),
         slot => slot,
     };
+    let slot = tint::blended(slot);
     let kind = match slot {
         tint::GRASS => Some(Kind::Grass),
         tint::FOLIAGE => Some(Kind::Foliage),

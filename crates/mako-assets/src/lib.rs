@@ -25,7 +25,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub use animation::{Animator, TileAnimation, TileUpdate};
-pub use atlas::{MAX_ATLAS_SIZE, pack_atlas};
+pub use atlas::{MAX_ATLAS_SIZE, pack_atlas, pack_native_atlas};
 pub use block_models::{
     BakedModel, BakedQuad, Blockstate, Dir, ModelJsonCache, MultipartCase, Variant, When, bake,
     bake_cached, bake_variants, bake_variants_cached, blockstate_path,
@@ -149,10 +149,31 @@ pub struct UvRect {
     pub v1: f32,
 }
 
+impl UvRect {
+    /// Corner and side of the square cell this rect lies in, in texels of an atlas `width` wide.
+    /// The rect may be smaller than its cell by up to half a texel per side.
+    pub fn cell(&self, width: u32) -> (u32, u32, u32) {
+        let width = width as f32;
+        let x = (self.u0 * width).floor();
+        let end = (self.u1 * width).ceil();
+        (x as u32, (self.v0 * width).floor() as u32, (end - x) as u32)
+    }
+}
+
+/// How the mip levels of an atlas are averaged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MipFilter {
+    #[default]
+    AlphaWeighted,
+    /// Per texture in linear light, like the real 1.8.9 client.
+    Gamma,
+}
+
 #[derive(Debug, Clone)]
 pub struct BlockAtlas {
     pub image: Image,
     pub tiles: HashMap<String, UvRect>,
+    pub mips: MipFilter,
 }
 
 #[derive(Debug, Clone)]
@@ -451,7 +472,7 @@ impl VersionJar {
             .iter()
             .map(|(stem, image)| (stem.clone(), image.clone()))
             .collect();
-        pack_atlas(tiles)
+        pack_native_atlas(tiles)
     }
 
     pub fn block_atlas(&mut self) -> Result<BlockAtlas> {

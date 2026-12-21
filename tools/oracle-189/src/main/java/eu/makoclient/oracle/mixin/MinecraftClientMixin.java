@@ -20,6 +20,7 @@ public abstract class MinecraftClientMixin {
 
 	@Inject(method = "tick", at = @At("HEAD"))
 	private void makoOracleBeforeTick(CallbackInfo ci) {
+		eu.makoclient.oracle.MeshProbe.beforeTick((MinecraftClient) (Object) this);
 		Oracle.get().beforeTick((MinecraftClient) (Object) this);
 		Bench.beforeTick((MinecraftClient) (Object) this);
 	}
