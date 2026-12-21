@@ -28,6 +28,9 @@ pub fn has_own_rule(id: u16) -> bool {
 
 /// Whether the block in cell `i` draws its face towards the neighbour on that side.
 pub fn draws_face(cells: &Cells, i: usize, face: usize) -> bool {
+    if cells.uncovered {
+        return true;
+    }
     let near = i.wrapping_add_signed(FACE_OFFSETS[face]);
     let open = !cells.occludes(near);
     if cells.flags(i) & FLAG_OWN_CULLING == 0 {

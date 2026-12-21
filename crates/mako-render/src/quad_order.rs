@@ -105,6 +105,7 @@ mod tests {
             first_corner: 0,
             tilted,
             locked_turns: 0,
+            order: 0,
         }
     }
 

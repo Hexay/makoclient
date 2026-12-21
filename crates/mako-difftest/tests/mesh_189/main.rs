@@ -1,13 +1,33 @@
 //! Block meshes, texture mip levels, light and pixels against a recording of the real 1.8.9 client. See
 //! docs/block-mesh-oracle.md for how to record it (the file holds Mojang data and is never committed).
 
+mod cameras;
 mod compare;
+mod extra_pictures;
+mod input;
+mod judge;
+mod map_card;
+mod menus;
+mod mob_cases;
+mod mob_pictures;
+mod motion;
+mod moving_pictures;
+mod object_cases;
+mod object_pictures;
 mod pictures;
 mod pixels;
+mod player_cases;
+mod player_pictures;
 mod quad;
 mod recording;
 mod render;
 mod report;
+mod skies;
+mod spawn_traits;
+mod spawns;
+mod studio;
+mod tile_cases;
+mod tile_pictures;
 
 use std::collections::HashSet;
 use std::error::Error;

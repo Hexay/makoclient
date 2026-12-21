@@ -9,11 +9,14 @@ const BOOK_DEPTH: f32 = 50.0;
 const SPREAD_BASE: f32 = 1.25;
 const SPREAD_WOBBLE: f32 = 0.1;
 const SPREAD_RATE: f32 = 0.02;
-const SHEET_THICKNESS: f32 = 0.02;
 const OPEN_SHIFT: Vec3 = Vec3::new(0.2, 0.1, 0.25);
 const OPEN_TURN: f32 = 90.0;
 const LOOK_DOWN: f32 = 25.0;
 const UNIT: f32 = 16.0;
+const PAGE_SHIFT_LEFT: f32 = 0.25;
+const PAGE_SHIFT_RIGHT: f32 = 0.75;
+const PAGE_RANGE: f32 = 1.6;
+const PAGE_LAG: f32 = 0.3;
 const TABLE_TOP: f32 = 0.75;
 const TABLE_BOB_LIFT: f32 = 0.1;
 const TABLE_BOB_RATE: f32 = 0.1;
@@ -26,6 +29,22 @@ pub struct BookPose {
     pub flip_left: f32,
     pub flip_right: f32,
     pub time: f32,
+}
+
+fn page(value: f32) -> f32 {
+    ((value - value.floor()) * PAGE_RANGE - PAGE_LAG).clamp(0.0, 1.0)
+}
+
+impl BookPose {
+    /// `flip`: how many pages have been turned.
+    pub fn new(open: f32, flip: f32, time: f32) -> Self {
+        Self {
+            open,
+            flip_left: page(flip + PAGE_SHIFT_LEFT),
+            flip_right: page(flip + PAGE_SHIFT_RIGHT),
+            time,
+        }
+    }
 }
 
 fn book_box(uv: [f32; 2], origin: [f32; 3], size: [f32; 3]) -> SkinBox {
@@ -63,47 +82,43 @@ impl EntityMesh {
     fn book_boxes(&mut self, base: Mat4, pose: &BookPose, light: Mat3) {
         let open = pose.open.clamp(0.0, 1.0);
         let spread = ((pose.time * SPREAD_RATE).sin() * SPREAD_WOBBLE + SPREAD_BASE) * open;
-        let pivot = |sign: f32, angle: f32| {
-            base * Mat4::from_translation(Vec3::new(sign * spread.sin(), 0.0, 0.0) / UNIT)
+        let turned = |x: f32, z: f32, angle: f32| {
+            base * Mat4::from_translation(Vec3::new(x, 0.0, z) / UNIT)
                 * Mat4::from_rotation_y(angle)
         };
-        let sweep = |angle: f32| {
-            base * Mat4::from_translation(Vec3::new(angle.sin(), 0.0, 0.0) / UNIT)
-                * Mat4::from_rotation_y(angle)
-        };
+        let page = |angle: f32| turned(spread.sin(), 0.0, angle);
         let origin = texture_origin(MobTexture::EnchantBook);
         let white = [1.0; 4];
         let extra = [1.0, 0.0];
-        let t = SHEET_THICKNESS;
         let pi = std::f32::consts::PI;
         let parts: [(SkinBox, Mat4); 7] = [
             (
-                book_box([0.0, 0.0], [-6.0, -5.0, 0.0], [6.0, 10.0, t]),
-                pivot(0.0, pi + spread),
+                book_box([0.0, 0.0], [-6.0, -5.0, 0.0], [6.0, 10.0, 0.0]),
+                turned(0.0, -1.0, pi + spread),
             ),
             (
-                book_box([16.0, 0.0], [0.0, -5.0, 0.0], [6.0, 10.0, t]),
-                pivot(0.0, -spread),
+                book_box([16.0, 0.0], [0.0, -5.0, 0.0], [6.0, 10.0, 0.0]),
+                turned(0.0, 1.0, -spread),
             ),
             (
-                book_box([12.0, 0.0], [-1.0, -5.0, 0.0], [2.0, 10.0, t]),
-                base,
+                book_box([12.0, 0.0], [-1.0, -5.0, 0.0], [2.0, 10.0, 0.0]),
+                turned(0.0, 0.0, pi / 2.0),
             ),
             (
                 book_box([0.0, 10.0], [0.0, -4.0, -0.99], [5.0, 8.0, 1.0]),
-                pivot(1.0, spread),
+                page(spread),
             ),
             (
                 book_box([12.0, 10.0], [0.0, -4.0, -0.01], [5.0, 8.0, 1.0]),
-                pivot(-1.0, -spread),
+                page(-spread),
             ),
             (
-                book_box([24.0, 10.0], [0.0, -4.0, 0.0], [5.0, 8.0, t]),
-                sweep(spread - spread * 2.0 * pose.flip_right.clamp(0.0, 1.0)),
+                book_box([24.0, 10.0], [0.0, -4.0, 0.0], [5.0, 8.0, 0.0]),
+                page(spread - spread * 2.0 * pose.flip_left.clamp(0.0, 1.0)),
             ),
             (
-                book_box([24.0, 10.0], [0.0, -4.0, 0.0], [5.0, 8.0, t]),
-                sweep(spread - spread * 2.0 * pose.flip_left.clamp(0.0, 1.0)),
+                book_box([24.0, 10.0], [0.0, -4.0, 0.0], [5.0, 8.0, 0.0]),
+                page(spread - spread * 2.0 * pose.flip_right.clamp(0.0, 1.0)),
             ),
         ];
         for (b, m) in &parts {
@@ -132,6 +147,15 @@ mod tests {
         let batch = &mesh.batches[Layer::Model as usize];
         assert_eq!(batch.index_count(), 7 * 6 * 6);
         assert_eq!(batch.vertices.len(), 7 * 6 * 4);
+    }
+
+    #[test]
+    fn pages_stay_in_range() {
+        for i in -50..50 {
+            let pose = BookPose::new(1.0, i as f32 * 0.173, 0.0);
+            assert!((0.0..=1.0).contains(&pose.flip_left));
+            assert!((0.0..=1.0).contains(&pose.flip_right));
+        }
     }
 
     #[test]

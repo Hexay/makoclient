@@ -15,7 +15,6 @@ struct Screen {
 @group(0) @binding(9) var repeat_sampler: sampler;
 @group(0) @binding(10) var capes: texture_2d<f32>;
 
-const GLINT_TILE: f32 = 16.0;
 /// Picture widths per second the item glint slides (x, y); the pattern moves down at 8.75 GUI
 /// pixels a second in the oracle frames (`glint-fit` scenario gl01).
 const GLINT_ITEM_DRIFT: vec2<f32> = vec2<f32>(0.0059, -0.0684);
@@ -70,9 +69,8 @@ fn rotate(p: vec2<f32>, degrees: f32) -> vec2<f32> {
 
 fn glint_color(v: VertexOut) -> vec3<f32> {
     let t = screen.pad.x;
-    let p = v.local / GLINT_TILE;
-    let first = rotate(p, 30.0) + vec2<f32>(t / 3.0, 0.0);
-    let second = rotate(p, -60.0) + vec2<f32>(-t / 4.873, 0.0);
+    let first = rotate(v.local, -50.0) + vec2<f32>(t / 3.0, 0.0);
+    let second = rotate(v.local, 10.0) + vec2<f32>(-t / 4.873, 0.0);
     let a = textureSampleLevel(glint, repeat_sampler, first, 0.0).rgb * v.color.rgb;
     let b = textureSampleLevel(glint, repeat_sampler, second, 0.0).rgb * v.color.rgb;
     return a * a + b * b;
@@ -103,7 +101,11 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
         return vec4<f32>(glint_item_color(v), 0.0);
     }
     if (v.shape.y > 5.5 && v.shape.y < 6.5) {
-        let mask = textureSampleLevel(gui, glyph_sampler, v.uv, 0.0).a;
+        // Every layer of an item shines over all of them.
+        let mask = max(
+            textureSampleLevel(gui, glyph_sampler, v.uv, 0.0).a,
+            textureSampleLevel(gui, glyph_sampler, v.half_size, 0.0).a,
+        );
         if (mask < 0.1) {
             discard;
         }

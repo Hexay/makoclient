@@ -61,7 +61,7 @@ pub const BANNER_PATTERNS: [&str; 39] = [
     "triangle_top",
 ];
 
-const SINGLE: [(&str, &str); 16] = [
+const SINGLE: [(&str, &str); 17] = [
     ("chest/normal", "entity/chest/normal.png"),
     ("chest/trapped", "entity/chest/trapped.png"),
     ("chest/ender", "entity/chest/ender.png"),
@@ -77,6 +77,7 @@ const SINGLE: [(&str, &str); 16] = [
     ("book", "entity/enchanting_table_book.png"),
     ("beam", "entity/beacon_beam.png"),
     ("end_sky", "environment/end_sky.png"),
+    ("end_portal", "entity/end_portal.png"),
     ("font", "font/ascii.png"),
 ];
 

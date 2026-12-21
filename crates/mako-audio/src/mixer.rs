@@ -7,6 +7,7 @@ use crossbeam_queue::ArrayQueue;
 use crate::catalog::bare;
 use crate::category::{Category, Volumes};
 use crate::decode::Sample;
+use crate::looped::Playing;
 
 pub const MAX_VOICES: usize = 32;
 pub const STREAM_QUEUE_FRAMES: usize = 1 << 15;
@@ -84,6 +85,14 @@ pub struct Voice {
     spatial: Option<Spatial>,
     event: Option<Box<str>>,
     last_gains: Option<[f32; 2]>,
+    repeat: Option<Repeat>,
+}
+
+/// `scale`: what the sound list says about volume and pitch.
+struct Repeat {
+    playing: Playing,
+    scale: [f32; 2],
+    unpitched: f64,
 }
 
 pub fn clamp_pitch(pitch: f32) -> f32 {
@@ -112,6 +121,7 @@ impl Voice {
             spatial,
             event: None,
             last_gains: None,
+            repeat: None,
         }
     }
 
@@ -147,12 +157,44 @@ impl Voice {
             spatial,
             event: None,
             last_gains: None,
+            repeat: None,
         }
     }
 
     pub fn named(mut self, event: &str) -> Self {
         self.event = Some(Box::from(event));
         self
+    }
+
+    /// Repeats it until its owner lets go of it.
+    pub fn repeating(mut self, playing: Playing, scale: [f32; 2]) -> Self {
+        let unpitched = match &self.source {
+            Source::Sample { sample, .. } => f64::from(sample.rate),
+            Source::Stream { .. } => 0.0,
+        };
+        self.repeat = Some(Repeat {
+            playing,
+            scale,
+            unpitched,
+        });
+        self
+    }
+
+    /// Takes over what the owner of a repeating sound has set. Whether it should be silent, and
+    /// whether for good.
+    fn listen_to_owner(&mut self, out_rate: u32) -> (bool, bool) {
+        let Some(repeat) = &self.repeat else {
+            return (false, false);
+        };
+        let tone = repeat.playing.tone();
+        self.volume = (tone.volume * repeat.scale[0]).clamp(0.0, 1.0);
+        self.step = repeat.unpitched / f64::from(out_rate)
+            * f64::from(clamp_pitch(tone.pitch * repeat.scale[1]));
+        if let (Some(spatial), Some(at)) = (&mut self.spatial, tone.at) {
+            spatial.pos = at;
+        }
+        let stopped = repeat.playing.stopped();
+        (stopped || repeat.playing.held(), stopped)
     }
 
     pub fn is_stream(&self) -> bool {
@@ -182,17 +224,24 @@ enum Pulled {
 }
 
 impl Source {
-    fn pull(&mut self, step: f64) -> Pulled {
+    fn pull(&mut self, step: f64, repeats: bool) -> Pulled {
         match self {
             Source::Sample { sample, pos } => {
                 let frames = sample.frames();
+                if repeats && frames > 0 {
+                    *pos %= frames as f64;
+                }
                 let index = *pos as usize;
                 if index >= frames {
                     return Pulled::Done;
                 }
                 let frac = (*pos - index as f64) as f32;
                 let at = |i: usize| -> [f32; 2] {
-                    let i = i.min(frames - 1);
+                    let i = if repeats {
+                        i % frames
+                    } else {
+                        i.min(frames - 1)
+                    };
                     if sample.channels == 1 {
                         let v = f32::from(sample.data[i]) * I16_SCALE;
                         [v, v]
@@ -332,8 +381,18 @@ impl Mixer {
         let frames = out.len() / channels;
         let mut index = 0;
         while index < self.voices.len() {
-            let target = self.target_gains(&self.voices[index]);
+            let (silent, ending) = self.voices[index].listen_to_owner(self.out_rate);
+            let target = if silent {
+                [0.0; 2]
+            } else {
+                self.target_gains(&self.voices[index])
+            };
             let voice = &mut self.voices[index];
+            if silent && !ending && voice.last_gains == Some([0.0; 2]) {
+                index += 1;
+                continue;
+            }
+            let repeats = voice.repeat.is_some();
             let from = voice.last_gains.unwrap_or(target);
             voice.last_gains = Some(target);
             let inv = 1.0 / frames.max(1) as f32;
@@ -342,7 +401,7 @@ impl Mixer {
                 let t = (n + 1) as f32 * inv;
                 let gl = from[0] + (target[0] - from[0]) * t;
                 let gr = from[1] + (target[1] - from[1]) * t;
-                match voice.source.pull(voice.step) {
+                match voice.source.pull(voice.step, repeats) {
                     Pulled::Frame([l, r]) => {
                         if channels == 1 {
                             frame[0] += (l * gl + r * gr) * 0.5;
@@ -362,7 +421,7 @@ impl Mixer {
                 Source::Stream { buffer, .. } => buffer.stopped.load(Ordering::Acquire),
                 Source::Sample { .. } => false,
             };
-            if finished || stopped {
+            if finished || stopped || ending {
                 self.voices.swap_remove(index);
             } else {
                 index += 1;

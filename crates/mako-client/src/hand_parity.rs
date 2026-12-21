@@ -32,7 +32,6 @@ use crate::view_hurt::ViewHurt;
 use crate::visual::Visual;
 
 const ITEM_FILLED_MAP: u16 = 358;
-const TICK_DT: f32 = 0.05;
 
 fn parity_world() -> World {
     let mut world = World::new();
@@ -206,7 +205,7 @@ impl Rig {
         let mut hand = HandState::default();
         hand.set_look(0.0, 0.0);
         let mut self_model = SelfModel::default();
-        self_model.update(0.0, &sim.player);
+        self_model.show(&sim.player, 1.0);
 
         Ok(Self {
             world,
@@ -301,7 +300,7 @@ impl Rig {
         let _ = self.sim.tick(&self.world, &input);
         self.view_bob.tick(&self.sim.player, false, false);
         self.view_hurt.tick(false);
-        self.self_model.update(TICK_DT, &self.sim.player);
+        self.self_model.tick(&self.sim.player, None);
         let slot = self.world.inventory.selected();
         let carried = self.world.inventory.held().map(|stack| Carried {
             slot,
@@ -381,7 +380,7 @@ impl Rig {
             camera_pitch(self.sim.player.pitch),
         );
         first.fov_y = 70.0_f32.to_radians() * self.fov_ease.factor(alpha) * view_scale;
-        let camera = render_camera(&first, Perspective::First, |_, _, _| false);
+        let camera = render_camera(&first, Perspective::First, |_, _| None);
         let bobbing = if self.bob_enabled {
             self.view_bob.sample(alpha)
         } else {

@@ -20,6 +20,8 @@ pub enum Dynamic {
     Repeater,
     Hook,
     Pot,
+    /// A piston head with its long arm, or with the short one that it only has while it moves.
+    PistonHead,
 }
 
 pub const STAIRS_STRAIGHT: u8 = 0;
@@ -32,6 +34,7 @@ pub const FIRE_UPPER: u8 = 16;
 pub const FIRE_ALT: u8 = 64;
 pub const FIRE_FLIP: u8 = 128;
 pub const WIRE_NONE: u8 = 0;
+pub const SHORT_HEAD: u8 = 1;
 pub const WIRE_SIDE: u8 = 1;
 pub const WIRE_UP: u8 = 2;
 
@@ -202,10 +205,12 @@ pub fn dynamic(id: u16) -> Option<Dynamic> {
         131 => Dynamic::Hook,
         111 => Dynamic::Turned,
         140 => Dynamic::Pot,
-        26 | 27 | 28 | 29 | 33 | 34 | 44 | 50 | 59 | 60 | 65 | 66 | 69 | 70 | 72 | 75 | 76 | 77
-        | 90 | 78 | 81 | 92 | 96 | 115 | 116 | 117 | 118 | 120 | 122 | 126 | 127 | 138 | 141
-        | 142 | 143 | 145 | 147 | 148 | 149 | 150 | 151 | 154 | 157 | 165 | 167 | 171 | 178
-        | 182 => Dynamic::Static,
+        34 => Dynamic::PistonHead,
+        26 | 27 | 28 | 29 | 33 | 44 | 50 | 59 | 60 | 65 | 66 | 69 | 70 | 72 | 75 | 76 | 77 | 90
+        | 78 | 81 | 92 | 96 | 115 | 116 | 117 | 118 | 120 | 122 | 126 | 127 | 138 | 141 | 142
+        | 143 | 145 | 147 | 148 | 149 | 150 | 151 | 154 | 157 | 165 | 167 | 171 | 178 | 182 => {
+            Dynamic::Static
+        }
         _ => return None,
     })
 }
@@ -217,7 +222,9 @@ pub fn code_count(kind: Dynamic) -> usize {
         Dynamic::Stairs => 5,
         Dynamic::Fence | Dynamic::Pane => 16,
         Dynamic::Wall => 32,
-        Dynamic::Gate | Dynamic::Vine | Dynamic::Repeater | Dynamic::Hook => 2,
+        Dynamic::Gate | Dynamic::Vine | Dynamic::Repeater | Dynamic::Hook | Dynamic::PistonHead => {
+            2
+        }
         Dynamic::Door => 8,
         Dynamic::Wire | Dynamic::Fire => 256,
         Dynamic::Pot => POT_CONTENTS.len() + 1,
@@ -535,8 +542,9 @@ pub fn model_state(state: BlockState, code: u8) -> Option<(String, String)> {
         34 => own(
             "piston_head",
             format!(
-                "facing={},short=false,type={}",
+                "facing={},short={},type={}",
                 PISTON_FACINGS.get(m & 7)?,
+                flag(code == SHORT_HEAD),
                 if meta & 8 != 0 { "sticky" } else { "normal" }
             ),
         ),
@@ -740,7 +748,7 @@ fn connections<F: Fn(i32, i32, i32) -> BlockState>(
 
 pub fn code<F: Fn(i32, i32, i32) -> BlockState>(kind: Dynamic, state: BlockState, at: F) -> u8 {
     match kind {
-        Dynamic::Static | Dynamic::Turned => 0,
+        Dynamic::Static | Dynamic::Turned | Dynamic::PistonHead => 0,
         Dynamic::Stairs => stairs_shape(state, &at),
         Dynamic::Fence => {
             let nether = state.id() == 113;
@@ -841,7 +849,7 @@ pub fn fire_exposed<F: Fn(i32, i32, i32) -> BlockState>(at: &F) -> bool {
     !(holds_up(below) || flammable(below.id()))
 }
 
-fn flammable(id: u16) -> bool {
+pub fn flammable(id: u16) -> bool {
     matches!(
         id,
         5 | 17

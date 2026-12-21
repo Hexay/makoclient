@@ -9,6 +9,8 @@ use crate::quad_indices::{QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
 
 const ATLAS_SIZE: u32 = 1024;
+mod glint;
+
 const GUI_WIDTH: u32 = mako_assets::GUI_ATLAS_SIZE;
 const GUI_HEIGHT: u32 = mako_assets::GUI_ATLAS_HEIGHT;
 /// The size of the pictures callers hand in (server favicons); they are stored at twice that, see `ICON_CELL`.
@@ -770,37 +772,6 @@ impl Ui {
         }
     }
 
-    pub fn glint_sprite(&mut self, x: f32, y: f32, w: f32, h: f32, src: [f32; 4]) {
-        if w <= 0.0 || h <= 0.0 {
-            return;
-        }
-        let s = self.scale;
-        let gw = GUI_WIDTH as f32;
-        let gh = GUI_HEIGHT as f32;
-        let (u0, v0, u1, v1) = (
-            src[0] / gw,
-            src[1] / gh,
-            (src[0] + src[2]) / gw,
-            (src[1] + src[3]) / gh,
-        );
-        for (lx, ly, u, v) in [
-            (0.0, 0.0, u0, v0),
-            (w, 0.0, u1, v0),
-            (w, h, u1, v1),
-            (0.0, h, u0, v1),
-        ] {
-            self.vertices.push(UiVertex {
-                pos: [(x + lx) * s, (y + ly) * s],
-                uv: [u, v],
-                color: self.glint_tint,
-                local: [lx, ly],
-                half: [0.0, 0.0],
-                shape: [0.0, 6.0],
-                clip: self.clip,
-            });
-        }
-    }
-
     /// The glint over a 1.21.11 icon-sheet item: the icon's alpha masks it, and `strength` (the
     /// game's glint strength option, 0.75 by default) scales the glint picture.
     pub fn glint_icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16, strength: f32) {
@@ -829,23 +800,6 @@ impl Ui {
                 local: [lx, ly],
                 half: [0.0, 0.0],
                 shape: [0.0, 6.3],
-                clip: self.clip,
-            });
-        }
-    }
-
-    pub fn glint_quad(&mut self, x: f32, y: f32, pos: &[[f32; 2]; 4], uv: &[[f32; 2]; 4]) {
-        let s = self.scale;
-        let gw = GUI_WIDTH as f32;
-        let gh = GUI_HEIGHT as f32;
-        for (p, t) in pos.iter().zip(uv) {
-            self.vertices.push(UiVertex {
-                pos: [(x + p[0]) * s, (y + p[1]) * s],
-                uv: [t[0] / gw, t[1] / gh],
-                color: self.glint_tint,
-                local: *p,
-                half: [0.0, 0.0],
-                shape: [0.0, 6.0],
                 clip: self.clip,
             });
         }
@@ -2096,17 +2050,6 @@ mod tests {
     }
 
     #[test]
-    fn glint_quads_carry_the_item_local_position_and_the_glint_shape() {
-        let mut ui = Ui::new();
-        ui.begin(100, 100, 2.0);
-        ui.glint_sprite(3.0, 4.0, 16.0, 16.0, [0.0, 0.0, 16.0, 16.0]);
-        assert_eq!(ui.index_count(), 6);
-        assert!(ui.vertices.iter().all(|v| v.shape == [0.0, 6.0]));
-        assert_eq!(ui.vertices[2].local, [16.0, 16.0]);
-        assert_eq!(ui.vertices[2].pos, [38.0, 40.0]);
-    }
-
-    #[test]
     fn an_icon_glint_is_one_quad_masked_by_the_icon_and_scaled_by_the_strength() {
         let mut ui = Ui::new();
         ui.begin(100, 100, 2.0);
@@ -2127,26 +2070,12 @@ mod tests {
     }
 
     #[test]
-    fn glint_tint_colours_glint_quads_and_rejects_bad_values() {
-        let mut ui = Ui::new();
-        ui.begin(100, 100, 1.0);
-        ui.glint_sprite(0.0, 0.0, 4.0, 4.0, [0.0; 4]);
-        assert!(ui.vertices.iter().all(|v| v.color == [0.5, 0.25, 0.8, 1.0]));
-        ui.begin(100, 100, 1.0);
-        ui.set_glint_tint([0.1, 0.9, 0.3]);
-        ui.glint_sprite(0.0, 0.0, 4.0, 4.0, [0.0; 4]);
-        assert!(ui.vertices.iter().all(|v| v.color == [0.1, 0.9, 0.3, 1.0]));
-        ui.set_glint_tint([f32::INFINITY, 0.0, 0.0]);
-        assert_eq!(ui.glint_tint, [0.5, 0.25, 0.8, 1.0]);
-    }
-
-    #[test]
     fn scaling_moves_vertices_around_the_centre_only_after_the_mark() {
         let mut ui = Ui::new();
         ui.begin(100, 100, 1.0);
-        ui.glint_sprite(0.0, 0.0, 10.0, 10.0, [0.0; 4]);
+        ui.sprite(0.0, 0.0, 10.0, 10.0, [0.0; 4], [1.0; 4]);
         let mark = ui.vertex_count();
-        ui.glint_sprite(0.0, 0.0, 10.0, 10.0, [0.0; 4]);
+        ui.sprite(0.0, 0.0, 10.0, 10.0, [0.0; 4], [1.0; 4]);
         ui.scale_since(mark, (5.0, 5.0), (0.5, 2.0));
         assert_eq!(ui.vertices[2].pos, [10.0, 10.0]);
         assert_eq!(ui.vertices[4].pos, [2.5, -5.0]);

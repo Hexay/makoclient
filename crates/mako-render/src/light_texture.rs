@@ -1,6 +1,7 @@
 //! The real 1.8.9 client's light texture: 16 block light levels across, 16 sky light levels down. Terrain blends
 //! between its rounded colours, so the exact curve would not give the same picture.
 
+use crate::boss_darkness::darkened;
 use crate::daylight::Lighting;
 use crate::queue_gate::GatedQueue;
 
@@ -24,6 +25,7 @@ pub fn cell(light: &Lighting, sky: u8, block: u8) -> [u8; 3] {
         b * (b * b * 0.6 + 0.4),
     ];
     let mut color = [s_rg + warm[0], s_rg + warm[1], s + warm[2]].map(|c| c * 0.96 + 0.03);
+    color = darkened(color, light.boss_darkness);
     if light.end {
         color = std::array::from_fn(|i| END_LIGHT[i] + warm[i] * 0.75);
     }

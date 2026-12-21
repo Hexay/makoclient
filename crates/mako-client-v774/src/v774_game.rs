@@ -3679,7 +3679,7 @@ impl Game {
                 } else {
                     mako_world::Medium::Air
                 },
-                modern_water_fog: true,
+                modern: true,
                 biome_sky,
                 biome_fog,
                 ..SkyState::default()

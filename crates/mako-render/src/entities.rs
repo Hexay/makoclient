@@ -1,10 +1,10 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat3, Mat4, Vec3};
 use mako_assets::{
-    ARMOUR_HEIGHT, ARMOUR_TEXTURES, ARMOUR_WIDTH, GLINT_SIZE, GUI_ATLAS_HEIGHT, GUI_ATLAS_SIZE,
-    GUI_FONT, GUI_GALACTIC, GUI_ICONS, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, GUI_SKULL_TOP,
-    GUI_WINDOWS_TOP, HeldModel, Image, MOB_AREA_HEIGHT, MOB_ORIGINS, MOB_TEXTURE_COUNT,
-    MOB_TEXTURES, SKULL_TEXTURE_AT, TINT_NONE,
+    ARMOUR_HEIGHT, ARMOUR_TEXTURES, ARMOUR_WIDTH, Builtin, GLINT_SIZE, GUI_ATLAS_HEIGHT,
+    GUI_ATLAS_SIZE, GUI_FONT, GUI_GALACTIC, GUI_ICONS, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP,
+    GUI_SKULL_TOP, GUI_WINDOWS_TOP, HeldModel, Image, MOB_AREA_HEIGHT, MOB_ORIGINS,
+    MOB_TEXTURE_COUNT, MOB_TEXTURES, SKULL_TEXTURE_AT, TINT_NONE,
 };
 use mako_world::SkinModel;
 use wgpu::util::DeviceExt;
@@ -16,12 +16,12 @@ use crate::first_person::MapArms;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, ViewUniform};
 use crate::hearts::{self, HeartBar};
+use crate::player_draw::PlayerExtras;
 use crate::player_model::{
-    ARMOUR_OVERLAY_GROW, ARMOUR_SLOTS, ArmPose, CAPE_BOX, CAPE_SEGMENTS, CapeShape,
-    INVENTORY_DEPTH, InventoryLook, MODEL_LIFT, MODEL_SCALE, PARTS, PIXEL, PartKind, PlayerPose,
-    Skeleton, SkinBox, armour_boxes, armour_layer, box_faces, cape_rows, corpse_root_matrix,
-    display_matrix, entity_shade, hand_matrix, inventory_light, inventory_matrix, old_held_matrix,
-    render_feet, root_matrix, skin_boxes, sleep_root_matrix,
+    ARMOUR_SLOTS, ArmPose, CAPE_BOX, CAPE_SEGMENTS, CapeShape, INVENTORY_DEPTH, InventoryLook,
+    MODEL_LIFT, MODEL_SCALE, PARTS, PIXEL, PartKind, PlayerPose, Skeleton, SkinBox, box_faces,
+    corpse_root_matrix, entity_light, inventory_light, inventory_matrix, render_feet, root_matrix,
+    skin_boxes, sleep_root_matrix,
 };
 use crate::quad_indices::{ENTITY_QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
@@ -71,20 +71,17 @@ pub const fn hd_cape_slot(index: u16) -> u16 {
     u16::MAX - index
 }
 
-fn hd_cape_index(slot: u16) -> Option<u16> {
+pub(crate) fn hd_cape_index(slot: u16) -> Option<u16> {
     (slot > u16::MAX - HD_CAPES).then_some(u16::MAX - slot)
 }
 
-fn hd_cape_origin(index: u16) -> (u32, u32) {
+pub(crate) fn hd_cape_origin(index: u16) -> (u32, u32) {
     (u32::from(index) * HD_CAPE_WIDTH, HD_CAPE_TOP)
 }
 pub const MAP_SLOTS: u16 = 216;
 pub const MAP_PIXELS: u32 = 128;
-const SNEAK_HELD_DROP: f32 = 0.203_125;
-const GHOST_ALPHA: f32 = 0.15;
+pub(crate) const GHOST_ALPHA: f32 = 0.15;
 pub(crate) const HEAD_ITEM_LIFT: f32 = 0.25;
-const STUCK_ARROW_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-const MAX_STUCK_ARROWS: u8 = 32;
 const BLOCK_ON_HEAD: f32 = 0.625;
 const SKULL_ON_HEAD: f32 = 0.593_75;
 const SKULL_HAT_GROW: f32 = 0.25;
@@ -95,8 +92,8 @@ const MAP_BACKGROUND_ORIGIN: (u32, u32) = (BORDER_TEXTURE_SIZE, MAP_ART_TOP);
 const MAP_ICONS_ORIGIN: (u32, u32) = (BORDER_TEXTURE_SIZE + MAP_PIXELS, MAP_ART_TOP);
 pub const SKIN_SIZE: u32 = 64;
 pub(crate) const SKULL_SKIN_ROWS: u32 = 16;
-const STEVE_ORIGIN: (u32, u32) = (0, 0);
-const ALEX_ORIGIN: (u32, u32) = (64, 0);
+pub(crate) const STEVE_ORIGIN: (u32, u32) = (0, 0);
+pub(crate) const ALEX_ORIGIN: (u32, u32) = (64, 0);
 const FONT_ORIGIN: (u32, u32) = (128, 0);
 const TOP_SLOT_COLUMN: u32 = 4;
 const TOP_SLOT_ROWS: u32 = 2;
@@ -160,7 +157,7 @@ pub const LAYER_LEFT_PANTS: u8 = 0x10;
 pub const LAYER_RIGHT_PANTS: u8 = 0x20;
 pub const LAYER_HAT: u8 = 0x40;
 
-fn layer_bit(part: PartKind) -> u8 {
+pub(crate) fn layer_bit(part: PartKind) -> u8 {
     match part {
         PartKind::Head => LAYER_HAT,
         PartKind::Body => LAYER_JACKET,
@@ -178,35 +175,129 @@ const LABEL_FAINT_ALPHA: f32 = 32.0 / 255.0;
 const LABEL_SHADOW_FACTOR: f32 = 0.25;
 const LABEL_BASELINE: f32 = 8.0;
 const LABEL_SCALE_RANGE: (f32, f32) = (0.5, 2.0);
-const HURT_TINT: f32 = 0.3;
-const PLAIN_COLOR: Color = [0.03, 0.45, 1.0, 1.0];
+pub(crate) const HURT_TINT: f32 = 0.3;
+pub(crate) const PLAIN_COLOR: Color = [0.03, 0.45, 1.0, 1.0];
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub(crate) struct EntityVertex {
     pub(crate) pos: [f32; 3],
-    uv: [f32; 2],
-    color: Color,
-    extra: [f32; 2],
+    pub(crate) uv: [f32; 2],
+    pub(crate) color: Color,
+    pub(crate) extra: [f32; 2],
+    /// Light of the place, which also dims the red of a hurt mob. In `Emissive` the last byte picks the texture size.
+    pub(crate) lamp: [u8; 4],
+}
+
+const FULL_LAMP: [u8; 4] = [255; 4];
+
+pub(crate) fn lamp_bytes(lamp: [f32; 3]) -> [u8; 4] {
+    let [r, g, b] = lamp.map(|c| (c * 255.0).round() as u8);
+    [r, g, b, 255]
+}
+
+/// Turns normals the way the client's `GL_RESCALE_NORMAL` does, which is not to their full length
+/// in a box that is squashed. With `raw` they stay as long as the scale of the box makes them.
+fn client_normals(m: Mat4, raw: bool) -> Mat3 {
+    let normals = Mat3::from_mat4(m).inverse().transpose();
+    if raw {
+        normals
+    } else {
+        normals * normals.z_axis.length_recip()
+    }
+}
+
+/// How the client draws a block that is not part of the terrain.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Turned {
+    Block,
+    /// Chests, whose normals keep their length.
+    Chest,
+    /// With the brightness of each side instead of the entity lamps, and not turned.
+    Terrain(fn(Vec3) -> f32),
+}
+
+/// A tint in the light of the entity lamps, which the client cuts off at white.
+fn lit(tint: Color, normal: Vec3) -> Color {
+    let light = entity_light(normal);
+    let [r, g, b, a] = tint;
+    let [r, g, b] = [r, g, b].map(|c| (c * light).min(1.0));
+    [r, g, b, a]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Layer {
     Model = 0,
-    Translucent = 1,
+    /// Players, mobs and what they wear: the client shows the insides of their boxes as well.
+    Living = 1,
     SeeThrough = 2,
     DepthOnly = 3,
     Label = 4,
     Glint = 5,
     Emissive = 6,
     Border = 7,
+    /// Bodies that only a friend or a spectator sees. Drawn between the quads of `Living`, see `GhostCut`.
+    Ghost = 8,
+    /// Light that hides nothing behind it.
+    Flare = 9,
 }
 
-const LAYERS: usize = 8;
+/// Size of the texture that an `Emissive` quad repeats, see `emissive_cell` in entities.wgsl.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GlowSheet {
+    Wide = 0,
+    Square = 1,
+    Large = 2,
+}
+
+/// The client looks up the light of eyes at the very edge of its light texture, where the card
+/// blends in as much of the black border.
+const EYE_LAMP: [u8; 4] = [126, 126, 126, 255];
+/// In place of 1 as the first extra value: shows texels of any alpha.
+const TEXTURED_FAINTLY: f32 = 0.75;
+/// Added to the `GlowSheet` of a layer whose empty texels hide nothing behind them.
+const SKIPS_HOLES: u8 = 4;
+
+/// A layer that adds its light to what is behind it.
+pub(crate) struct Glow {
+    pub origin: (u32, u32),
+    pub tint: f32,
+    pub scroll: [f32; 2],
+    pub size: GlowSheet,
+    /// Eyes are as bright at night, but shaded by their direction.
+    pub eyes: bool,
+}
+
+impl Glow {
+    pub(crate) fn eyes(texture: mako_assets::MobTexture, size: GlowSheet) -> Self {
+        Self {
+            origin: crate::mob_model::texture_origin(texture),
+            tint: 1.0,
+            scroll: [0.0; 2],
+            size,
+            eyes: true,
+        }
+    }
+}
+
+/// An alpha that makes every pixel that is drawn at all solid, see entities.wgsl.
+const SOLID: f32 = 2.0;
+const LAYERS: usize = 10;
+
+/// Where `Living` is interrupted for a ghost: a ghost hides nothing, so what it wears has to come after it.
+/// Both count vertices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct GhostCut {
+    living: u32,
+    ghost_end: u32,
+}
 const INITIAL_ENTITY_QUADS: u32 = 16_384;
 /// Glint tiles per block of model space: an item model is one block wide, so
 /// it shows one tile like its 16 pixel inventory icon (`ui.wgsl` `GLINT_TILE`).
 const GLINT_SCALE: f32 = 1.0;
+/// Marks the shine of 1.8.9 items for `fs_glint`.
+pub(crate) const ITEM_GLINT: f32 = 0.0;
+pub(crate) const WORN_GLINT: f32 = 0.5;
 const GLINT_VANILLA_TINT: [f32; 3] = [0.5, 0.25, 0.8];
 /// Seconds per tile of the two glint layers, the same as `ui.wgsl`
 /// `glint_color`; the second layer runs the other way.
@@ -325,20 +416,28 @@ pub struct HeadItem<'a> {
     pub skull: bool,
 }
 
-pub(crate) fn head_item_matrix(skull: bool) -> Mat4 {
-    head_item_lifted(skull, HEAD_ITEM_LIFT)
+/// How `crown` sits on a head, `lift` above its middle.
+pub(crate) fn crown_matrix(crown: &HeadItem<'_>, lift: f32) -> Mat4 {
+    let m = head_item_lifted(crown.skull, lift);
+    if crown.held.model.builtin == Builtin::Chest {
+        let half = Vec3::new(0.5, 0.0, 0.5);
+        m * Mat4::from_translation(half)
+            * Mat4::from_rotation_y(std::f32::consts::PI)
+            * Mat4::from_translation(-half)
+    } else {
+        m
+    }
 }
 
 pub(crate) fn head_item_lifted(skull: bool, lift: f32) -> Mat4 {
-    let (scale, centre) = if skull {
-        (SKULL_ON_HEAD, Vec3::new(0.5, 1.0, 0.5))
-    } else {
-        (BLOCK_ON_HEAD, Vec3::splat(0.5))
-    };
+    if skull {
+        return Mat4::from_scale(Vec3::new(SKULL_ON_HEAD, -SKULL_ON_HEAD, -SKULL_ON_HEAD))
+            * Mat4::from_translation(Vec3::new(-0.5, 0.0, -0.5));
+    }
     Mat4::from_translation(Vec3::new(0.0, -lift, 0.0))
         * Mat4::from_rotation_y(std::f32::consts::PI)
-        * Mat4::from_scale(Vec3::new(scale, -scale, -scale))
-        * Mat4::from_translation(-centre)
+        * Mat4::from_scale(Vec3::new(BLOCK_ON_HEAD, -BLOCK_ON_HEAD, -BLOCK_ON_HEAD))
+        * Mat4::from_translation(Vec3::splat(-0.5))
 }
 
 fn hidden_by_gear(
@@ -379,7 +478,16 @@ fn armour_origin(index: usize) -> (u32, u32) {
     (index as u32 * ARMOUR_WIDTH, ARMOUR_TOP)
 }
 
-fn unpack(color: u32) -> Color {
+/// Where the texture of an armour piece is, and that of the parts of leather that take no dye.
+#[expect(clippy::type_complexity, reason = "two places in the sheet")]
+pub(crate) fn armour_index(material: u8, layer: u8) -> Option<((u32, u32), Option<(u32, u32)>)> {
+    let overlays = ARMOUR_TEXTURES - OVERLAY_LAYERS;
+    let index = usize::from(material) * 2 + usize::from(layer);
+    let overlay = (material == LEATHER_MATERIAL).then(|| overlays + usize::from(layer));
+    (index < overlays).then(|| (armour_origin(index), overlay.map(armour_origin)))
+}
+
+pub(crate) fn unpack(color: u32) -> Color {
     let channel = |shift: u32| ((color >> shift) & 0xff) as f32 / 255.0;
     [channel(16), channel(8), channel(0), 1.0]
 }
@@ -398,27 +506,42 @@ pub struct PlayerInstance {
     pub layers: u8,
     pub local: bool,
     pub armour: [Option<Armour>; ARMOUR_SLOTS],
+    pub extras: PlayerExtras,
 }
 
 #[derive(Debug)]
 pub struct EntityMesh {
     pub(crate) batches: [Batch; LAYERS],
+    ghost_cuts: Vec<GhostCut>,
+    ghosting: bool,
+    /// Whether soft pixels show what is behind them. The client draws most entities without.
+    pub(crate) blended: bool,
+    /// Whether the viewer is a spectator, who sees everything invisible as a ghost.
+    pub(crate) sees_invisible: bool,
     pub(crate) lamp: [f32; 3],
-    glint_on: bool,
-    glint_tint: [f32; 3],
-    old_held: bool,
-    armour_hurt: bool,
-    ghost: bool,
-    hd_capes: u8,
+    pub(crate) glint_speed: f32,
+    pub(crate) glint_tint: [f32; 3],
+    pub(crate) old_held: bool,
+    pub(crate) armour_hurt: bool,
+    pub(crate) ghost: bool,
+    /// Whether a living entity is drawn now, see `Layer::Living`.
+    pub(crate) living: bool,
+    /// Set while a matrix mirrors, so that the outsides stay the outsides.
+    pub(crate) mirrored: bool,
+    /// See `client_normals`.
+    pub(crate) raw_normals: bool,
+    /// Normals of full length, which the client only asks for around a slime.
+    pub(crate) full_normals: bool,
+    pub(crate) hd_capes: u8,
     still_capes: bool,
     worn: Vec<WornModel>,
     /// 3D skin layers per skin slot, classic and slim (`skin_mesh`).
     skin_meshes:
         std::collections::HashMap<u16, [Option<std::sync::Arc<crate::skin_mesh::SkinMesh>>; 2]>,
     /// The camera, for the distance at which skin meshes give way to the flat layer; `None` draws them at any range.
-    eye: Option<Vec3>,
+    pub(crate) eye: Option<Vec3>,
     /// Whether the player drawn now is close enough for its skin mesh.
-    mesh_here: bool,
+    pub(crate) mesh_here: bool,
     /// The integer block world positions in this mesh are relative to; zero
     /// means absolute positions.
     origin: IVec3,
@@ -429,11 +552,19 @@ impl Default for EntityMesh {
         Self {
             batches: Default::default(),
             lamp: [1.0; 3],
-            glint_on: false,
+            glint_speed: 1.0,
+            ghost_cuts: Vec::new(),
+            ghosting: false,
+            blended: false,
+            sees_invisible: false,
             glint_tint: GLINT_VANILLA_TINT,
             old_held: false,
             armour_hurt: false,
             ghost: false,
+            living: false,
+            mirrored: false,
+            raw_normals: false,
+            full_normals: false,
             hd_capes: 0,
             still_capes: false,
             worn: Vec::new(),
@@ -445,7 +576,7 @@ impl Default for EntityMesh {
     }
 }
 
-fn held_uv(u: f32, v: f32) -> [f32; 2] {
+pub(crate) fn held_uv(u: f32, v: f32) -> [f32; 2] {
     if v >= GUI_ICONS_EXTRA_TOP as f32 {
         sheet_uv((0, ENTITY_ICONS_TOP - GUI_ICONS_EXTRA_TOP), u, v)
     } else if v >= BANNER_BAND_TOP as f32 {
@@ -501,6 +632,35 @@ impl EntityMesh {
         self.eye = Some(eye);
     }
 
+    pub fn set_sees_invisible(&mut self, sees: bool) {
+        self.sees_invisible = sees;
+    }
+
+    /// Draws something that shimmers through everything behind it.
+    pub(crate) fn as_ghost(&mut self, draw: impl FnOnce(&mut Self)) {
+        self.ghosting = true;
+        draw(self);
+        self.ghosting = false;
+        let vertices = |layer: Layer| self.batches[layer as usize].vertices.len() as u32;
+        self.ghost_cuts.push(GhostCut {
+            living: vertices(Layer::Living),
+            ghost_end: vertices(Layer::Ghost),
+        });
+    }
+
+    /// How fast the shine of armour moves, 1 as in the client.
+    pub fn set_glint_speed(&mut self, speed: f32) {
+        self.glint_speed = speed;
+    }
+
+    pub(crate) fn skin_mesh_of(
+        &self,
+        slot: u16,
+        model: SkinModel,
+    ) -> Option<std::sync::Arc<crate::skin_mesh::SkinMesh>> {
+        self.skin_meshes.get(&slot)?[usize::from(model == SkinModel::Slim)].clone()
+    }
+
     pub fn set_ghost(&mut self, ghost: bool) {
         self.ghost = ghost;
     }
@@ -536,6 +696,7 @@ impl EntityMesh {
                 uv: [u, v],
                 color: [tr, tg, tb, 1.0],
                 extra: base,
+                lamp: FULL_LAMP,
             });
         }
     }
@@ -549,6 +710,7 @@ impl EntityMesh {
         self.hd_capes = 0;
         self.still_capes = false;
         self.worn.clear();
+        self.ghost_cuts.clear();
         for batch in &mut self.batches {
             batch.vertices.clear();
         }
@@ -585,19 +747,17 @@ impl EntityMesh {
         hurt: f32,
     ) {
         let origin = cosmetic_origin(texture);
-        let lamp = self.lamp;
         for quad in model.quads() {
             let m = &matrices[quad.part as usize];
             let normal = m.transform_vector3(quad.normal).normalize_or_zero();
-            let shade = entity_shade(light * normal);
-            let color = [shade * lamp[0], shade * lamp[1], shade * lamp[2], 1.0];
+            let color = lit([1.0; 4], light * normal);
             let corners = quad.corners.map(|c| m.transform_point3(c * PIXEL));
             let uv = quad.uv.map(|[u, v]| sheet_uv(origin, u, v));
-            self.quad(Layer::Model, corners, uv, color, [1.0, hurt]);
+            self.lamp_quad(Layer::Model, corners, uv, color, [1.0, hurt]);
         }
     }
 
-    fn worn_models(
+    pub(crate) fn worn_models(
         &mut self,
         player: &PlayerInstance,
         skeleton: &Skeleton,
@@ -655,6 +815,34 @@ impl EntityMesh {
         color: Color,
         extra: [f32; 2],
     ) {
+        self.push_quad(layer, corners, uv, color, extra, FULL_LAMP);
+    }
+
+    /// A quad in the light of the place set with `set_lamp`.
+    pub(crate) fn lamp_quad(
+        &mut self,
+        layer: Layer,
+        mut corners: [Vec3; 4],
+        mut uv: [[f32; 2]; 4],
+        color: Color,
+        extra: [f32; 2],
+    ) {
+        if self.mirrored {
+            corners.reverse();
+            uv.reverse();
+        }
+        self.push_quad(layer, corners, uv, color, extra, lamp_bytes(self.lamp));
+    }
+
+    pub(crate) fn push_quad(
+        &mut self,
+        layer: Layer,
+        corners: [Vec3; 4],
+        uv: [[f32; 2]; 4],
+        color: Color,
+        extra: [f32; 2],
+        lamp: [u8; 4],
+    ) {
         if !corners.iter().all(|c| c.is_finite()) {
             return;
         }
@@ -665,6 +853,7 @@ impl EntityMesh {
                 uv,
                 color,
                 extra,
+                lamp,
             });
         }
     }
@@ -714,7 +903,7 @@ impl EntityMesh {
         let (map_z, icon_z, icon_step) = if paper {
             (0.02, 0.04, 0.01)
         } else {
-            (0.4, 0.8, 0.05)
+            (0.01, 0.02, 0.003)
         };
         let slot_origin = map_slot_origin(map.slot);
         self.quad(
@@ -722,7 +911,7 @@ impl EntityMesh {
             flat(0.0, 128.0, 128.0, 0.0, map_z),
             card(slot_origin, full),
             tint,
-            [1.0, 0.0],
+            [TEXTURED_FAINTLY, 0.0],
         );
         let shown = map
             .icons
@@ -778,48 +967,12 @@ impl EntityMesh {
         } else {
             render_feet(player.position, sneaking)
         };
-        let root = corpse_root_matrix(feet, player.body_yaw, sneaking, player.death);
-        let cape_root = corpse_root_matrix(feet, player.body_yaw, false, player.death);
+        let root = corpse_root_matrix(feet, player.body_yaw, false, player.death);
         self.mesh_here = self.eye.is_none_or(|eye| {
             eye.distance_squared(feet) <= crate::skin_mesh::MESH_DISTANCE.powi(2)
         });
-        self.model(player, root, cape_root, Mat3::IDENTITY, held, head);
+        self.model(player, root, Mat3::IDENTITY, held, head);
         self.mesh_here = true;
-    }
-
-    pub fn stuck_arrows(&mut self, player: &PlayerInstance, count: u8, seed: i32) {
-        if count == 0 {
-            return;
-        }
-        let sneaking = player.pose.sneaking;
-        let feet = if player.local {
-            player.position
-        } else {
-            render_feet(player.position, sneaking)
-        };
-        let root = corpse_root_matrix(feet, player.body_yaw, sneaking, player.death);
-        let skeleton = player.pose.skeleton(player.model);
-        let boxes = skin_boxes(player.model);
-        let mut state = u64::from(seed as u32) ^ STUCK_ARROW_SEED;
-        let mut next = move || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            (state >> 11) as f32 / (1u64 << 53) as f32
-        };
-        let lamp = [1.0; 3];
-        for _ in 0..count.min(MAX_STUCK_ARROWS) {
-            let part = (next() * 6.0) as usize;
-            let inner = boxes
-                .iter()
-                .find(|b| !b.outer && b.part as usize == part.min(5));
-            let Some(b) = inner else { continue };
-            let point = b.origin + b.size * Vec3::new(next(), next(), next());
-            let dir = Vec3::new(next() * 2.0 - 1.0, next() * 2.0 - 1.0, next() * 2.0 - 1.0);
-            let m = root * skeleton.joint(b.part).matrix();
-            let center = m.transform_point3(point * PIXEL);
-            self.arrow(center, m.transform_vector3(dir), lamp);
-        }
     }
 
     pub fn player_sleeping(
@@ -839,18 +992,7 @@ impl EntityMesh {
         head: [f32; 2],
     ) {
         let root = sleep_root_matrix(player.position, head);
-        let player = PlayerInstance {
-            pose: PlayerPose {
-                head_yaw: 0.0,
-                head_pitch: 0.0,
-                limb_amount: 0.0,
-                swing: 0.0,
-                sneaking: false,
-                ..player.pose
-            },
-            ..*player
-        };
-        self.model(&player, root, root, Mat3::IDENTITY, held, crown);
+        self.model(player, root, Mat3::IDENTITY, held, crown);
     }
 
     pub fn inventory_player(
@@ -921,7 +1063,6 @@ impl EntityMesh {
         crown: Option<&HeadItem<'_>>,
     ) {
         let gui = inventory_matrix(x, y, scale, look);
-        let sneaking = player.pose.sneaking;
         let player = PlayerInstance {
             body_yaw: look.body_yaw,
             pose: PlayerPose {
@@ -931,151 +1072,10 @@ impl EntityMesh {
             },
             ..*player
         };
-        let root = gui * root_matrix(Vec3::ZERO, look.body_yaw, sneaking);
-        let cape_root = gui * root_matrix(Vec3::ZERO, look.body_yaw, false);
+        let root = gui * root_matrix(Vec3::ZERO, look.body_yaw, false);
         let lamp = std::mem::replace(&mut self.lamp, [1.0; 3]);
-        self.model(&player, root, cape_root, inventory_light(), held, crown);
+        self.model(&player, root, inventory_light(), held, crown);
         self.lamp = lamp;
-    }
-
-    fn model(
-        &mut self,
-        player: &PlayerInstance,
-        root: Mat4,
-        cape_root: Mat4,
-        light: Mat3,
-        held: Option<&HeldItem<'_>>,
-        crown: Option<&HeadItem<'_>>,
-    ) {
-        let skeleton = player.pose.skeleton(player.model);
-        let origin = match (player.skin, player.model) {
-            (Some(slot), _) => slot_origin(slot),
-            (None, SkinModel::Classic) => STEVE_ORIGIN,
-            (None, SkinModel::Slim) => ALEX_ORIGIN,
-        };
-        let textured = player.textured || player.skin.is_some();
-        let hurt = if player.hurt { HURT_TINT } else { 0.0 };
-        let extra = [if textured { 1.0 } else { 0.0 }, hurt];
-        let mut base = if textured { [1.0; 4] } else { PLAIN_COLOR };
-        if self.ghost {
-            base[3] *= GHOST_ALPHA;
-        }
-        let mesh = player
-            .skin
-            .filter(|_| textured && self.mesh_here)
-            .and_then(|slot| self.skin_meshes.get(&slot))
-            .and_then(|m| m[usize::from(player.model == SkinModel::Slim)].clone());
-        for b in skin_boxes(player.model) {
-            if b.outer
-                && (!textured
-                    || player.layers & layer_bit(b.part) == 0
-                    || mesh.as_ref().is_some_and(|m| m.covers(b.part)))
-            {
-                continue;
-            }
-            let m: Mat4 = root * skeleton.joint(b.part).matrix();
-            self.skin_box(&b, m, light, origin, base, extra);
-        }
-        if let Some(mesh) = &mesh {
-            self.skin_mesh(
-                mesh,
-                player.layers,
-                &skeleton,
-                root,
-                light,
-                origin,
-                base,
-                extra,
-            );
-        }
-        if let Some(cape) = player.cape {
-            let rows = cape_rows(cape_root, &cape.shape, player.pose.sneaking);
-            let (origin, scale) = if let Some(index) = hd_cape_index(cape.slot) {
-                self.hd_capes |= 1 << index;
-                (hd_cape_origin(index), HD_CAPE_SCALE as f32)
-            } else {
-                (slot_origin(cape.slot), 1.0)
-            };
-            self.cape_cloth(&rows, light, (origin, scale));
-        }
-        let armour_hurt = if self.armour_hurt { hurt } else { 0.0 };
-        self.armour_set(
-            &player.armour,
-            |part| skeleton.joint(part).matrix(),
-            root,
-            light,
-            armour_hurt,
-        );
-        if !self.worn.is_empty() {
-            self.worn_models(player, &skeleton, root, light, crown.is_some(), hurt);
-        }
-        if let Some(held) = held {
-            let hand = hand_matrix(root, &skeleton);
-            let adjust = if self.old_held {
-                old_held_matrix()
-            } else {
-                Mat4::IDENTITY
-            };
-            let sneak = if player.pose.sneaking {
-                SNEAK_HELD_DROP
-            } else {
-                0.0
-            };
-            let matrix = hand
-                * Mat4::from_translation(Vec3::new(0.0, sneak, 0.0))
-                * adjust
-                * display_matrix(&held.model.third_person);
-            self.held_item(matrix, held, light, hurt);
-        }
-        if let Some(crown) = crown {
-            let head = root * skeleton.joint(PartKind::Head).matrix();
-            self.held_item(
-                head * head_item_matrix(crown.skull),
-                &crown.held,
-                light,
-                hurt,
-            );
-        }
-    }
-
-    pub(crate) fn armour_set(
-        &mut self,
-        armour: &[Option<Armour>; ARMOUR_SLOTS],
-        joint: impl Fn(PartKind) -> Mat4,
-        root: Mat4,
-        light: Mat3,
-        hurt: f32,
-    ) {
-        let worn = [1.0, hurt];
-        for (slot, piece) in armour.iter().enumerate() {
-            let Some(piece) = piece else { continue };
-            self.glint_on = piece.enchanted;
-            let layer = armour_layer(slot) as usize;
-            let leather = piece.material == LEATHER_MATERIAL;
-            if usize::from(piece.material) * 2 + layer >= ARMOUR_TEXTURES - OVERLAY_LAYERS {
-                self.glint_on = false;
-                continue;
-            }
-            let main = armour_origin(usize::from(piece.material) * 2 + layer);
-            let color = if leather {
-                unpack(piece.dye.unwrap_or(LEATHER_DEFAULT))
-            } else {
-                [1.0; 4]
-            };
-            for b in armour_boxes(slot) {
-                let m: Mat4 = root * joint(b.part);
-                self.skin_box(b, m, light, main, color, worn);
-                if leather {
-                    let overlay = SkinBox {
-                        inflate: b.inflate + ARMOUR_OVERLAY_GROW,
-                        ..*b
-                    };
-                    let origin = armour_origin(ARMOUR_TEXTURES - OVERLAY_LAYERS + layer);
-                    self.skin_box(&overlay, m, light, origin, [1.0; 4], worn);
-                }
-            }
-        }
-        self.glint_on = false;
     }
 
     pub fn hand_arm(&mut self, matrix: Mat4, arm: &HandArm) {
@@ -1111,37 +1111,102 @@ impl EntityMesh {
     }
 
     pub fn held_item(&mut self, m: Mat4, held: &HeldItem<'_>, light: Mat3, hurt: f32) {
-        self.held_quads(m, held, light * Mat3::from_mat4(m), hurt);
+        let normals = light * client_normals(m, false);
+        self.held_quads(m, held, hurt, |tint, normal| lit(tint, normals * normal));
     }
 
     pub fn held_lit(&mut self, m: Mat4, held: &HeldItem<'_>, lamp: [f32; 3], hurt: f32) {
         let before = std::mem::replace(&mut self.lamp, lamp);
-        self.held_quads(m, held, Mat3::from_mat4(m), hurt);
+        let normals = client_normals(m, false);
+        self.held_quads(m, held, hurt, |tint, normal| lit(tint, normals * normal));
         self.lamp = before;
     }
 
     pub fn hand_item(&mut self, m: Mat4, held: &HeldItem<'_>, light: Mat3) {
-        let normals = light * Mat3::from_mat4(m).inverse().transpose();
-        self.held_quads(m, held, normals, 0.0);
+        let normals = light * client_normals(m, false);
+        self.held_quads(m, held, 0.0, |tint, normal| lit(tint, normals * normal));
     }
 
-    fn held_quads(&mut self, m: Mat4, held: &HeldItem<'_>, normals: Mat3, hurt: f32) {
+    /// An item in the light of lamps that turn along with it.
+    pub(crate) fn held_as_it_is(&mut self, m: Mat4, held: &HeldItem<'_>) {
+        self.held_quads(m, held, 0.0, lit);
+    }
+
+    /// Draws a block the way the client does at an entity, with the lamp of the mesh.
+    /// `flash`: how much white a lit fuse adds.
+    pub(crate) fn turned_block(
+        &mut self,
+        m: Mat4,
+        held: &HeldItem<'_>,
+        how: Turned,
+        brightness: f32,
+        flash: f32,
+    ) {
+        if let Turned::Terrain(shade) = how {
+            return self.held_quads(m, held, 0.0, |[r, g, b, a], normal| {
+                let shade = shade(normal);
+                [r * shade, g * shade, b * shade, a]
+            });
+        }
+        let m = m * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let normals = client_normals(m, matches!(how, Turned::Block));
+        let added = if flash > 0.0 { -1.0 - flash } else { 0.0 };
+        self.held_quads(m, held, added, |[r, g, b, a], normal| {
+            let tint = [r * brightness, g * brightness, b * brightness, a];
+            lit(tint, normals * normal)
+        });
+    }
+
+    /// A quad with its corners in the order in which the client lists them.
+    pub(crate) fn gl_quad(
+        &mut self,
+        m: Mat4,
+        corners: [[f32; 3]; 4],
+        uv: [[f32; 2]; 4],
+        normal: Vec3,
+        tint: Color,
+    ) {
+        let color = lit(tint, client_normals(m, self.raw_normals) * normal);
+        self.gl_card(m, corners, uv, color);
+    }
+
+    /// The same without light from the side.
+    pub(crate) fn gl_card(
+        &mut self,
+        m: Mat4,
+        corners: [[f32; 3]; 4],
+        mut uv: [[f32; 2]; 4],
+        color: Color,
+    ) {
+        let mut corners = corners.map(|c| m.transform_point3(Vec3::from(c)));
+        corners.reverse();
+        uv.reverse();
+        self.lamp_quad(self.model_layer(), corners, uv, color, [1.0, 0.0]);
+    }
+
+    /// Draws in the light of a place.
+    pub(crate) fn lit_by(&mut self, lamp: [f32; 3], draw: impl FnOnce(&mut Self)) {
+        let before = std::mem::replace(&mut self.lamp, lamp);
+        draw(self);
+        self.lamp = before;
+    }
+
+    fn held_quads(
+        &mut self,
+        m: Mat4,
+        held: &HeldItem<'_>,
+        hurt: f32,
+        shade: impl Fn(Color, Vec3) -> Color,
+    ) {
         let skin = held.skull_skin.map(slot_origin);
         let [du, dv] = held.uv_shift;
         for q in &held.model.quads {
-            let shade = entity_shade(normals * Vec3::from(q.normal));
             let tint = if q.tint == TINT_NONE {
                 [1.0; 4]
             } else {
                 held.tints[usize::from(q.tint).min(held.tints.len() - 1)]
             };
-            let lamp = self.lamp;
-            let color = [
-                tint[0] * shade * lamp[0],
-                tint[1] * shade * lamp[1],
-                tint[2] * shade * lamp[2],
-                tint[3],
-            ];
+            let color = shade(tint, Vec3::from(q.normal));
             let corners = q.corners.map(|c| m.transform_point3(Vec3::from(c)));
             let uv = q.uv.map(|[u, v]| match skin {
                 Some(origin) => sheet_uv(
@@ -1151,9 +1216,12 @@ impl EntityMesh {
                 ),
                 None => held_uv(u + du, v + dv),
             });
-            self.quad(Layer::Model, corners, uv, color, [1.0, hurt]);
-            if held.enchanted {
-                self.glint_quad(corners, q.corners.map(Vec3::from), uv);
+            self.lamp_quad(self.model_layer(), corners, uv, color, [1.0, hurt]);
+            match q.atlas {
+                // Items that the client draws with code have no shine.
+                _ if !held.enchanted || held.model.builtin != Builtin::None => {}
+                Some(shift) => self.item_glint(corners, q, shift),
+                None => self.glint_quad(corners, q.corners.map(Vec3::from), uv),
             }
         }
     }
@@ -1182,7 +1250,7 @@ impl EntityMesh {
 
     /// Draws the faces of a 3D skin layer mesh, each showing its one skin pixel.
     #[allow(clippy::too_many_arguments)]
-    fn skin_mesh(
+    pub(crate) fn skin_mesh(
         &mut self,
         mesh: &crate::skin_mesh::SkinMesh,
         layers: u8,
@@ -1204,13 +1272,7 @@ impl EntityMesh {
                 m = root * skeleton.joint(face.part).matrix();
             }
             let normal = m.transform_vector3(face.normal).normalize_or_zero();
-            let shade = entity_shade(light * normal);
-            let color = [
-                base[0] * shade * self.lamp[0],
-                base[1] * shade * self.lamp[1],
-                base[2] * shade * self.lamp[2],
-                base[3],
-            ];
+            let color = lit(base, light * normal);
             let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
             // The middle of the pixel, so filtering never reaches a neighbour.
             let (u, v) = (f32::from(face.texel[0]), f32::from(face.texel[1]));
@@ -1220,7 +1282,7 @@ impl EntityMesh {
                 sheet_uv(origin, u + 0.75, v + 0.75),
                 sheet_uv(origin, u + 0.25, v + 0.75),
             ];
-            self.quad(Layer::Model, corners, uv, color, extra);
+            self.lamp_quad(Layer::Model, corners, uv, color, extra);
         }
     }
 
@@ -1233,27 +1295,30 @@ impl EntityMesh {
         base: Color,
         extra: [f32; 2],
     ) {
-        self.layered_box(Layer::Model, b, m, light, origin, base, extra);
+        self.scaled_box(b, m, light, (origin, 1.0), base, extra);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn layered_box(
-        &mut self,
-        layer: Layer,
-        b: &SkinBox,
-        m: Mat4,
-        light: Mat3,
-        origin: (u32, u32),
-        base: Color,
-        extra: [f32; 2],
-    ) {
-        self.scaled_box(layer, b, m, light, (origin, 1.0), base, extra);
+    /// Draws a living entity in the light of its place.
+    pub(crate) fn living_in(&mut self, lamp: [f32; 3], draw: impl FnOnce(&mut Self)) {
+        let before = std::mem::replace(&mut self.lamp, lamp);
+        self.living = true;
+        draw(self);
+        self.living = false;
+        self.lamp = before;
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn scaled_box(
+    fn model_layer(&self) -> Layer {
+        if self.ghosting {
+            Layer::Ghost
+        } else if self.living {
+            Layer::Living
+        } else {
+            Layer::Model
+        }
+    }
+
+    pub(crate) fn scaled_box(
         &mut self,
-        layer: Layer,
         b: &SkinBox,
         m: Mat4,
         light: Mat3,
@@ -1261,15 +1326,20 @@ impl EntityMesh {
         base: Color,
         extra: [f32; 2],
     ) {
+        let layer = self.model_layer();
+        let mut base = base;
+        if self.ghosting {
+            base[3] *= GHOST_ALPHA;
+        } else if !self.blended && base[3] >= 1.0 {
+            base[3] = SOLID;
+        }
+        let normals = client_normals(m, self.raw_normals);
         for face in box_faces(b) {
-            let normal = m.transform_vector3(face.normal).normalize_or_zero();
-            let shade = entity_shade(light * normal);
-            let color = [
-                base[0] * shade * self.lamp[0],
-                base[1] * shade * self.lamp[1],
-                base[2] * shade * self.lamp[2],
-                base[3],
-            ];
+            let mut normal = normals * face.normal;
+            if self.full_normals {
+                normal = normal.normalize_or_zero();
+            }
+            let color = lit(base, light * normal);
             let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
             let [u0, v0, u1, v1] = face.uv.map(|c| c * scale);
             let uv = [
@@ -1278,15 +1348,11 @@ impl EntityMesh {
                 sheet_uv(origin, u1, v1),
                 sheet_uv(origin, u0, v1),
             ];
-            self.quad(layer, corners, uv, color, extra);
-            if self.glint_on {
-                let local = face.corners.map(|c| c * PIXEL);
-                self.glint_quad(corners, local, uv);
-            }
+            self.lamp_quad(layer, corners, uv, color, extra);
         }
     }
 
-    fn cape_cloth(
+    pub(crate) fn cape_cloth(
         &mut self,
         rows: &[Mat4; CAPE_SEGMENTS + 1],
         light: Mat3,
@@ -1304,16 +1370,8 @@ impl EntityMesh {
                     (true, true) => (CAPE_SEGMENTS, CAPE_SEGMENTS),
                     (false, _) => (strip, strip + 1),
                 };
-                let normal = rows[near]
-                    .transform_vector3(face.normal)
-                    .normalize_or_zero();
-                let shade = entity_shade(light * normal);
-                let color = [
-                    shade * self.lamp[0],
-                    shade * self.lamp[1],
-                    shade * self.lamp[2],
-                    1.0,
-                ];
+                let normal = client_normals(rows[near], self.raw_normals) * face.normal;
+                let color = lit([1.0, 1.0, 1.0, SOLID], light * normal);
                 let corners = [(c0, near), (c1, near), (c2, far), (c3, far)]
                     .map(|(c, row)| rows[row].transform_point3(Vec3::new(c.x, 0.0, c.z) * PIXEL));
                 let (va, vb) = if flat {
@@ -1330,30 +1388,32 @@ impl EntityMesh {
                     sheet_uv(origin, u1, vb),
                     sheet_uv(origin, u0, vb),
                 ];
-                self.quad(Layer::Model, corners, uv, color, [1.0, 0.0]);
+                self.lamp_quad(Layer::Model, corners, uv, color, [1.0, 0.0]);
             }
         }
     }
 
-    pub(crate) fn glow_box(
-        &mut self,
-        b: &SkinBox,
-        m: Mat4,
-        origin: (u32, u32),
-        color: Color,
-        scroll: [f32; 2],
-    ) {
-        let cell = [origin.0 as f32, origin.1 as f32];
-        for face in box_faces(b) {
+    pub(crate) fn glow_box(&mut self, cube: &SkinBox, m: Mat4, glow: &Glow) {
+        let cell = [glow.origin.0 as f32, glow.origin.1 as f32];
+        let [r, g, b, _] = if glow.eyes {
+            EYE_LAMP
+        } else {
+            lamp_bytes(self.lamp)
+        };
+        let holes = if glow.eyes { 0 } else { SKIPS_HOLES };
+        let lamp = [r, g, b, glow.size as u8 | holes];
+        let tint = [glow.tint, glow.tint, glow.tint, 1.0];
+        let [du, dv] = glow.scroll;
+        for face in box_faces(cube) {
             let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
             let [u0, v0, u1, v1] = face.uv;
-            let uv = [
-                [u0 + scroll[0], v0 + scroll[1]],
-                [u1 + scroll[0], v0 + scroll[1]],
-                [u1 + scroll[0], v1 + scroll[1]],
-                [u0 + scroll[0], v1 + scroll[1]],
-            ];
-            self.quad(Layer::Emissive, corners, uv, color, cell);
+            let uv = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(|[u, v]| [u + du, v + dv]);
+            let color = if glow.eyes {
+                lit(tint, m.transform_vector3(face.normal).normalize_or_zero())
+            } else {
+                tint
+            };
+            self.push_quad(Layer::Emissive, corners, uv, color, cell, lamp);
         }
     }
 
@@ -1477,7 +1537,7 @@ impl EntityMesh {
             } else {
                 (-half - 1.0, half + 1.0, 8.0)
             };
-            self.quad(
+            self.lamp_quad(
                 background,
                 rect(x0, -1.0, x1, y1),
                 [[0.0; 2]; 4],
@@ -1661,7 +1721,7 @@ impl EntityMesh {
     ) {
         for run in BADGE_RUNS {
             let [r, g, b, a] = kind.tint(run.color);
-            self.quad(
+            self.lamp_quad(
                 layer,
                 rect(
                     left + run.x,
@@ -1731,7 +1791,7 @@ impl EntityMesh {
                 for row in 0..bar.rows() {
                     let half = bar.row_width(row) / 2.0;
                     let y = -(row as f32 * hearts::ROW_HEIGHT);
-                    self.quad(
+                    self.lamp_quad(
                         Layer::DepthOnly,
                         rect(-half - 1.0, y, half + 1.0, y + hearts::ROW_HEIGHT),
                         [[0.0; 2]; 4],
@@ -1755,7 +1815,7 @@ impl EntityMesh {
             }
             HealthLabel::Text { width, glyphs } => {
                 let half = (width / 2.0).trunc();
-                self.quad(
+                self.lamp_quad(
                     Layer::DepthOnly,
                     rect(-half - 1.0, -1.0, half + 1.0, 8.0),
                     [[0.0; 2]; 4],
@@ -1801,7 +1861,7 @@ impl EntityMesh {
     ) {
         for line in lines {
             let [r, g, b, a] = line.color;
-            self.quad(
+            self.lamp_quad(
                 layer,
                 rect(left + line.from, line.y, left + line.to, line.y + 1.0),
                 [[0.0; 2]; 4],
@@ -1835,7 +1895,7 @@ impl EntityMesh {
             let lean = if italic { 1.0 } else { 0.0 };
             let top = rect(x + lean, 0.0, x + GLYPH_CELL + lean, GLYPH_CELL);
             let bottom = rect(x - lean, 0.0, x + GLYPH_CELL - lean, GLYPH_CELL);
-            self.quad(
+            self.lamp_quad(
                 layer,
                 [top[0], top[1], bottom[2], bottom[3]],
                 uv,
@@ -1934,6 +1994,7 @@ struct Stream {
     fog: wgpu::Buffer,
     vertices: Option<ArenaSlice>,
     ranges: [Range; LAYERS],
+    ghost_cuts: Vec<GhostCut>,
 }
 
 impl Stream {
@@ -1979,6 +2040,7 @@ impl Stream {
             fog,
             vertices: None,
             ranges: [Range::default(); LAYERS],
+            ghost_cuts: Vec::new(),
         }
     }
 
@@ -1996,6 +2058,7 @@ impl Stream {
     ) -> u32 {
         self.ranges = [Range::default(); LAYERS];
         self.vertices = None;
+        self.ghost_cuts.clone_from(&mesh.ghost_cuts);
         if mesh.is_empty() {
             return 0;
         }
@@ -2046,12 +2109,27 @@ impl Stream {
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_vertex_buffer(0, vertices.slice());
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (pipeline, range) in pipelines.iter().zip(&self.ranges) {
-            if range.count == 0 {
-                continue;
+        let mut part = |layer: usize, indices: std::ops::Range<u32>| {
+            if !indices.is_empty() {
+                pass.set_pipeline(&pipelines[layer]);
+                pass.draw_indexed(indices, self.ranges[layer].base_vertex, 0..1);
             }
-            pass.set_pipeline(pipeline);
-            pass.draw_indexed(0..range.count, range.base_vertex, 0..1);
+        };
+        let (living, ghost) = (Layer::Living as usize, Layer::Ghost as usize);
+        for (layer, range) in self.ranges.iter().enumerate() {
+            let mut drawn = 0;
+            if layer == living {
+                let mut ghosts = 0;
+                for cut in &self.ghost_cuts {
+                    let [until, ghost_end] = [cut.living, cut.ghost_end].map(|at| at / 4 * 6);
+                    part(living, drawn..until);
+                    part(ghost, ghosts..ghost_end);
+                    (drawn, ghosts) = (until, ghost_end);
+                }
+            }
+            if layer != ghost {
+                part(layer, drawn..range.count);
+            }
         }
     }
 }
@@ -2176,9 +2254,13 @@ impl EntityRenderer {
             immediate_size: 0,
         });
         let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
-        let make_full =
-            |label, cull, compare, depth_write, entry: &str, blend: wgpu::BlendState| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make_full = |label,
+                         cull,
+                         compare,
+                         depth_write,
+                         entry: &str,
+                         blend: wgpu::BlendState| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&pipeline_layout),
                     vertex: wgpu::VertexState {
@@ -2189,7 +2271,7 @@ impl EntityRenderer {
                             array_stride: VERTEX_SIZE as u64,
                             step_mode: wgpu::VertexStepMode::Vertex,
                             attributes: &wgpu::vertex_attr_array![
-                                0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2
+                                0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2, 4 => Unorm8x4
                             ],
                         })],
                     },
@@ -2218,7 +2300,7 @@ impl EntityRenderer {
                     multiview_mask: None,
                     cache: None,
                 })
-            };
+        };
         let make = |label, cull, compare, depth_write| {
             make_full(
                 label,
@@ -2249,10 +2331,10 @@ impl EntityRenderer {
                 true,
             ),
             make(
-                "translucent entity layers",
+                "living entities",
                 None,
                 wgpu::CompareFunction::LessEqual,
-                false,
+                true,
             ),
             make(
                 "labels see-through",
@@ -2269,17 +2351,17 @@ impl EntityRenderer {
             make("labels", None, wgpu::CompareFunction::LessEqual, true),
             make_full(
                 "glint",
-                Some(wgpu::Face::Back),
-                wgpu::CompareFunction::LessEqual,
+                None,
+                wgpu::CompareFunction::Equal,
                 false,
                 "fs_glint",
                 additive,
             ),
             make_full(
                 "emissive",
-                Some(wgpu::Face::Back),
+                None,
                 wgpu::CompareFunction::LessEqual,
-                false,
+                true,
                 "fs_emissive",
                 additive,
             ),
@@ -2290,6 +2372,22 @@ impl EntityRenderer {
                 false,
                 "fs_border",
                 wgpu::BlendState::ALPHA_BLENDING,
+            ),
+            make_full(
+                "ghosts",
+                None,
+                wgpu::CompareFunction::LessEqual,
+                false,
+                "fs_ghost",
+                wgpu::BlendState::ALPHA_BLENDING,
+            ),
+            make_full(
+                "flares",
+                None,
+                wgpu::CompareFunction::LessEqual,
+                false,
+                "fs_emissive",
+                additive,
             ),
         ];
         let depth_reset = {
@@ -2461,6 +2559,16 @@ impl EntityRenderer {
             );
         }
         fits
+    }
+
+    /// Replaces a part of the picture of the menus that held items show.
+    pub(crate) fn set_icon(&self, queue: &GatedQueue, [x, y]: [u32; 2], size: u32, rgba: &[u8]) {
+        let [u, v] = held_uv(x as f32, y as f32);
+        let origin = (
+            (u * SHEET_WIDTH as f32).round() as u32,
+            (v * SHEET_HEIGHT as f32).round() as u32,
+        );
+        self.write_region(queue, rgba, origin, Region::image(size, size));
     }
 
     pub fn set_font(&self, queue: &GatedQueue, gui_rgba: &[u8]) -> bool {
@@ -2712,6 +2820,7 @@ mod tests {
             layers: SKIN_PARTS_ALL,
             local: false,
             armour: [None; ARMOUR_SLOTS],
+            extras: PlayerExtras::default(),
         }
     }
 
@@ -2725,6 +2834,7 @@ mod tests {
 
     fn sword() -> HeldModel {
         let quad = |z: f32, tint: u8| mako_assets::HeldQuad {
+            atlas: None,
             corners: [[0.0, 1.0, z], [1.0, 1.0, z], [1.0, 0.0, z], [0.0, 0.0, z]],
             uv: [[10.0, 20.0], [26.0, 20.0], [26.0, 36.0], [10.0, 36.0]],
             normal: [0.0, 0.0, 1.0],
@@ -2733,7 +2843,7 @@ mod tests {
         HeldModel {
             quads: vec![quad(0.53, 0), quad(0.47, TINT_NONE)],
             block: false,
-            frame_turned: false,
+            builtin: mako_assets::Builtin::None,
             third_person: Default::default(),
             first_person: Default::default(),
             head: Default::default(),
@@ -2741,9 +2851,9 @@ mod tests {
     }
 
     fn quads_in_rows(mesh: &EntityMesh, top: u32, height: u32) -> usize {
-        mesh.batches[Layer::Model as usize]
-            .vertices
-            .chunks(4)
+        [Layer::Model, Layer::Living]
+            .iter()
+            .flat_map(|layer| mesh.batches[*layer as usize].vertices.chunks(4))
             .filter(|quad| {
                 quad.iter().all(|v| {
                     let y = (v.uv[1] * SHEET_HEIGHT as f32).round() as u32;
@@ -2784,7 +2894,7 @@ mod tests {
         let mut plain = EntityMesh::default();
         plain.player(&player(SkinModel::Classic, true));
         let base = plain.quad_count();
-        for (slot, boxes) in [(0, 2), (1, 3), (2, 3), (3, 1)] {
+        for (slot, boxes) in [(0, 2), (1, 3), (2, 3), (3, 2)] {
             let mut mesh = EntityMesh::default();
             let mut armour = [None; ARMOUR_SLOTS];
             armour[slot] = Some(Armour {
@@ -2819,7 +2929,7 @@ mod tests {
             ..player(SkinModel::Classic, true)
         });
         let cell = (2 * 2 + 1) as f32 * 64.0;
-        let in_leggings_cell = mesh.batches[Layer::Model as usize]
+        let in_leggings_cell = mesh.batches[Layer::Living as usize]
             .vertices
             .iter()
             .filter(|v| v.uv[1] * SHEET_HEIGHT as f32 >= ARMOUR_TOP as f32)
@@ -2842,8 +2952,8 @@ mod tests {
             armour: suit(2, None),
             ..player(SkinModel::Classic, true)
         });
-        assert_eq!(mesh.quad_count() - iron.quad_count(), 9 * 6);
-        let reds = mesh.batches[Layer::Model as usize]
+        assert_eq!(mesh.quad_count() - iron.quad_count(), 10 * 6);
+        let reds = mesh.batches[Layer::Living as usize]
             .vertices
             .iter()
             .filter(|v| v.uv[1] * SHEET_HEIGHT as f32 >= ARMOUR_TOP as f32)
@@ -2857,7 +2967,7 @@ mod tests {
         });
         let brown = unpack(LEATHER_DEFAULT);
         assert!(
-            default_dye.batches[Layer::Model as usize]
+            default_dye.batches[Layer::Living as usize]
                 .vertices
                 .iter()
                 .any(|v| v.color[0] <= brown[0] && v.color[0] > 0.3 && v.color[2] < v.color[0])
@@ -2874,7 +2984,7 @@ mod tests {
                 hurt: true,
                 ..player(SkinModel::Classic, true)
             });
-            let vertices = &mesh.batches[Layer::Model as usize].vertices;
+            let vertices = &mesh.batches[Layer::Living as usize].vertices;
             let armour = |v: &&EntityVertex| v.uv[1] * SHEET_HEIGHT as f32 >= ARMOUR_TOP as f32;
             let body = |v: &&EntityVertex| !armour(v);
             let tinted = |vertices: Vec<&EntityVertex>| {
@@ -2917,7 +3027,7 @@ mod tests {
         let mut mesh = EntityMesh::default();
         mesh.player_held(&player(SkinModel::Classic, true), Some(&held));
         assert_eq!(mesh.quad_count(), plain.quad_count() + 2);
-        let vertices = &mesh.batches[Layer::Model as usize].vertices;
+        let vertices = &mesh.batches[Layer::Living as usize].vertices;
         let added = &vertices[vertices.len() - 8..];
         assert!(
             added[..4]
@@ -2947,7 +3057,7 @@ mod tests {
             let mut mesh = EntityMesh::default();
             mesh.set_old_look(old, true);
             mesh.player_held(&player(SkinModel::Classic, true), Some(&held));
-            mesh.batches[Layer::Model as usize]
+            mesh.batches[Layer::Living as usize]
                 .vertices
                 .iter()
                 .map(|v| v.pos)
@@ -2973,7 +3083,7 @@ mod tests {
         let centre = |p: &PlayerInstance| {
             let mut mesh = EntityMesh::default();
             mesh.player_held(p, Some(&held));
-            let vertices = &mesh.batches[Layer::Model as usize].vertices;
+            let vertices = &mesh.batches[Layer::Living as usize].vertices;
             let added = &vertices[vertices.len() - 8..];
             added.iter().map(|v| Vec3::from(v.pos)).sum::<Vec3>() / 8.0
         };
@@ -3011,6 +3121,7 @@ mod tests {
         mesh.hand_arm(Mat4::IDENTITY, &arm(SkinModel::Slim, true));
         assert_eq!(mesh.quad_count(), 12);
         let vertices = &mesh.batches[Layer::Model as usize].vertices;
+        assert_eq!(vertices.len(), 48);
         assert!(vertices.iter().all(|v| v.extra[0] == 1.0));
         mesh.clear();
         let untextured = HandArm {
@@ -3103,10 +3214,14 @@ mod tests {
     }
 
     fn model_colors(mesh: &EntityMesh) -> Vec<[f32; 4]> {
-        mesh.batches[Layer::Model as usize]
-            .vertices
+        [Layer::Model, Layer::Living]
             .iter()
-            .map(|v| v.color)
+            .flat_map(|layer| &mesh.batches[*layer as usize].vertices)
+            .map(|v| {
+                let [r, g, b, a] = v.color;
+                let lamp = v.lamp.map(|c| f32::from(c) / 255.0);
+                [r * lamp[0], g * lamp[1], b * lamp[2], a]
+            })
             .collect()
     }
 
@@ -3138,9 +3253,9 @@ mod tests {
         assert_eq!(lit.len(), dark.len());
         assert!(!lit.is_empty());
         for (l, d) in lit.iter().zip(&dark) {
-            assert!((d[0] - l[0] * 0.25).abs() < 1e-6);
-            assert!((d[1] - l[1] * 0.5).abs() < 1e-6);
-            assert!((d[2] - l[2] * 0.125).abs() < 1e-6);
+            assert!((d[0] - l[0] * 0.25).abs() < 0.002);
+            assert!((d[1] - l[1] * 0.5).abs() < 0.002);
+            assert!((d[2] - l[2] * 0.125).abs() < 0.002);
             assert_eq!(d[3], l[3]);
         }
     }
@@ -3167,7 +3282,7 @@ mod tests {
         let (lit, dark) = (model_colors(&lit), model_colors(&dark));
         assert_eq!(lit.len(), dark.len());
         for (l, d) in lit.iter().zip(&dark) {
-            assert!((d[0] - l[0] * 0.5).abs() < 1e-6);
+            assert!((d[0] - l[0] * 0.5).abs() < 0.002);
         }
     }
 
@@ -3281,7 +3396,7 @@ mod tests {
     }
 
     #[test]
-    fn glowing_eyes_ignore_the_lamp_and_shading() {
+    fn glowing_eyes_ignore_the_lamp() {
         let p = crate::mob_model::MobInstance::new(
             crate::mob_model::MobKind::Enderman,
             crate::mob_model::MobLook::default(),
@@ -3292,7 +3407,7 @@ mod tests {
         mesh.mob(&p);
         let glow = &mesh.batches[Layer::Emissive as usize].vertices;
         assert!(!glow.is_empty());
-        assert!(glow.iter().all(|v| v.color == [1.0, 1.0, 1.0, 1.0]));
+        assert!(glow.iter().all(|v| v.lamp[..3] == EYE_LAMP[..3]));
     }
 
     #[test]
@@ -3361,13 +3476,13 @@ mod tests {
     fn a_skinned_player_has_twelve_boxes() {
         let mut mesh = EntityMesh::default();
         mesh.player(&player(SkinModel::Classic, true));
-        assert_eq!(mesh.batches[Layer::Model as usize].vertices.len(), 12 * 24);
+        assert_eq!(mesh.batches[Layer::Living as usize].vertices.len(), 12 * 24);
         assert_eq!(mesh.quad_count(), 12 * 6);
         mesh.clear();
         assert!(mesh.is_empty());
         mesh.player(&player(SkinModel::Slim, false));
         assert_eq!(mesh.quad_count(), 6 * 6);
-        let v = mesh.batches[0].vertices[0];
+        let v = mesh.batches[Layer::Living as usize].vertices[0];
         assert_eq!(v.extra, [0.0, 0.0]);
     }
 
@@ -3392,14 +3507,27 @@ mod tests {
         let size = SKIN_SIZE as f32;
         let mut mesh = EntityMesh::default();
         mesh.player(&player(SkinModel::Slim, true));
-        assert!(in_cell(&mesh.batches[0].vertices, ALEX_ORIGIN, size, size));
+        assert!(in_cell(
+            &mesh.batches[Layer::Living as usize].vertices,
+            ALEX_ORIGIN,
+            size,
+            size
+        ));
         mesh.clear();
         mesh.player(&PlayerInstance {
             hurt: true,
             ..player(SkinModel::Classic, true)
         });
-        assert!(in_cell(&mesh.batches[0].vertices, STEVE_ORIGIN, size, size));
-        assert_eq!(mesh.batches[0].vertices[0].extra, [1.0, HURT_TINT]);
+        assert!(in_cell(
+            &mesh.batches[Layer::Living as usize].vertices,
+            STEVE_ORIGIN,
+            size,
+            size
+        ));
+        assert_eq!(
+            mesh.batches[Layer::Living as usize].vertices[0].extra,
+            [1.0, HURT_TINT]
+        );
         mesh.clear();
         mesh.player(&PlayerInstance {
             skin: Some(30),
@@ -3407,7 +3535,7 @@ mod tests {
         });
         assert_eq!(mesh.quad_count(), 12 * 6, "a downloaded skin is textured");
         assert!(in_cell(
-            &mesh.batches[0].vertices,
+            &mesh.batches[Layer::Living as usize].vertices,
             slot_origin(30),
             size,
             size
@@ -3438,7 +3566,8 @@ mod tests {
             ..player(SkinModel::Classic, true)
         });
         assert_eq!(mesh.quad_count(), 6 * 6 + 4 * CAPE_SEGMENTS + 2);
-        let cape = &mesh.batches[0].vertices[6 * 24..];
+        let cape = &mesh.batches[Layer::Model as usize].vertices;
+        assert!(!cape.is_empty());
         assert!(in_cell(cape, slot_origin(3), 22.0, 17.0));
     }
 
@@ -3469,7 +3598,8 @@ mod tests {
             ..player(SkinModel::Classic, true)
         });
         assert!(mesh.uses_hd_cape(1) && !mesh.uses_hd_cape(0));
-        let cape = &mesh.batches[0].vertices[6 * 24..];
+        let cape = &mesh.batches[Layer::Model as usize].vertices;
+        assert!(!cape.is_empty());
         assert!(in_cell(
             cape,
             hd_cape_origin(1),
@@ -3493,14 +3623,14 @@ mod tests {
             (0.0, 0.0),
             30.0,
         );
-        let vertices = &mesh.batches[0].vertices;
+        let vertices = &mesh.batches[Layer::Living as usize].vertices;
         let lowest = vertices.iter().map(|v| v.pos[1]).fold(f32::MIN, f32::max);
         let highest = vertices.iter().map(|v| v.pos[1]).fold(f32::MAX, f32::min);
         assert!((lowest - 200.0).abs() < 1.0, "{lowest}");
         assert!((200.0 - highest - 60.0 * 0.9375).abs() < 1.0, "{highest}");
         let center = |quad: &[EntityVertex]| quad.iter().map(|v| v.pos[2]).sum::<f32>() / 4.0;
-        assert!(center(&vertices[0..4]) > center(&vertices[4..8]));
-        assert!(vertices[0].color[0] > 0.5);
+        assert!(center(&vertices[16..20]) > center(&vertices[20..24]));
+        assert!(vertices[16].color[0] > 0.5);
     }
 
     #[test]
@@ -4014,26 +4144,6 @@ mod tests {
         faint.set_ghost(true);
         faint.player(&player(SkinModel::Classic, true));
         assert_eq!(ghost.quad_count(), faint.quad_count());
-    }
-
-    #[test]
-    fn stuck_arrows_add_a_fixed_number_of_shafts_per_entity() {
-        let body = player(SkinModel::Classic, true);
-        let mut none = EntityMesh::default();
-        none.stuck_arrows(&body, 0, 7);
-        assert_eq!(none.quad_count(), 0);
-        let mut a = EntityMesh::default();
-        a.stuck_arrows(&body, 6, 7);
-        let mut b = EntityMesh::default();
-        b.stuck_arrows(&body, 6, 7);
-        let mut other = EntityMesh::default();
-        other.stuck_arrows(&body, 6, 8);
-        assert_eq!(a.quad_count(), 6 * 8);
-        assert_eq!(a.quad_count(), b.quad_count());
-        let mut more = EntityMesh::default();
-        more.stuck_arrows(&body, 200, 7);
-        assert_eq!(more.quad_count(), 32 * 8);
-        assert_eq!(other.quad_count(), a.quad_count());
     }
 
     #[test]

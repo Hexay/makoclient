@@ -1,7 +1,6 @@
 //! Pixels and light textures against the views recorded by the real client.
 
-use std::fs::{self, File};
-use std::path::Path;
+use std::fs;
 use std::sync::OnceLock;
 
 use mako_assets::{BlockAtlas, MinecraftDir};
@@ -10,15 +9,13 @@ use mako_render::{biome_colors, block_models};
 use mako_world::SectionPos;
 use rayon::prelude::*;
 
-use crate::pixels::{self, Light, Pixels, View};
+use crate::judge::{difference, judge, save_all};
+use crate::pixels::{self, Light, Pixels};
 use crate::render::Studio;
 use crate::{Result, VERSION, recording, traces};
 
-/// Channel difference that rounding alone can explain.
-const ROUNDING: u8 = 2;
-/// Share of pixels that may differ: OpenGL and wgpu round the edges of triangles and texels differently.
+/// Shares of pixels that may differ, see [`crate::judge::Verdict`].
 const EDGE_SHARE: f64 = 0.02;
-/// Share of pixels that may differ together with all their neighbours, which edges hardly ever do.
 const PATCH_SHARE: f64 = 0.0005;
 
 fn pixels() -> &'static Pixels {
@@ -28,14 +25,6 @@ fn pixels() -> &'static Pixels {
         pixels::read(&path)
             .unwrap_or_else(|e| panic!("{}: {e} (run tools/block-mesh-189.sh)", path.display()))
     })
-}
-
-fn difference(a: [u8; 3], b: [u8; 3]) -> u8 {
-    a.iter()
-        .zip(b)
-        .map(|(a, b)| a.abs_diff(b))
-        .max()
-        .unwrap_or(0)
 }
 
 /// Our atlas with the animation frames the real client showed at that moment.
@@ -90,42 +79,6 @@ fn studio() -> Result<Studio> {
     Studio::new(&atlas, &meshes)
 }
 
-fn share(wrong: &[bool]) -> f64 {
-    wrong.iter().filter(|w| **w).count() as f64 / wrong.len() as f64
-}
-
-fn patch_share(wrong: &[bool], view: &View) -> f64 {
-    let (width, height) = (view.width as usize, view.height as usize);
-    let inside = |i: &usize| {
-        let (x, y) = (i % width, i / width);
-        x > 0 && y > 0 && x + 1 < width && y + 1 < height
-    };
-    let whole =
-        |i: &usize| (0..3).all(|row| wrong[i + row * width - width - 1..][..3] == [true; 3]);
-    let count = (0..wrong.len()).filter(inside).filter(whole).count();
-    count as f64 / wrong.len() as f64
-}
-
-fn save(path: &Path, view: &View, pixels: impl Iterator<Item = [u8; 3]>) -> Result {
-    let mut encoder = png::Encoder::new(File::create(path)?, view.width, view.height);
-    encoder.set_color(png::ColorType::Rgb);
-    let bytes: Vec<u8> = pixels.flatten().collect();
-    encoder.write_header()?.write_image_data(&bytes)?;
-    Ok(())
-}
-
-fn save_all(folder: &Path, index: usize, view: &View, ours: &[[u8; 3]]) -> Result {
-    let file = |kind| folder.join(format!("{index:02}-{}-{kind}.png", view.name));
-    save(&file("ours"), view, ours.iter().copied())?;
-    save(&file("real"), view, view.pixels.iter().copied())?;
-    let marks = ours.iter().zip(&view.pixels);
-    save(
-        &file("diff"),
-        view,
-        marks.map(|(a, b)| [difference(*a, *b).saturating_mul(8); 3]),
-    )
-}
-
 #[test]
 #[ignore = "requires the 1.8.9 jar, a recording of the real client and a graphics card"]
 fn pixels_match_the_real_client() -> Result {
@@ -143,21 +96,16 @@ fn pixels_match_the_real_client() -> Result {
             continue;
         }
         let ours = studio.draw(view)?;
-        let off = |limit: u8| -> Vec<bool> {
-            let pairs = ours.iter().zip(&view.pixels);
-            pairs.map(|(a, b)| difference(*a, *b) > limit).collect()
-        };
-        let wrong_pixels = off(ROUNDING);
-        let (edges, patches) = (share(&wrong_pixels), patch_share(&wrong_pixels, view));
+        let verdict = judge(view, &ours, None);
         println!(
-            "{index:02} {:<16} exact {:6.2}%  off by >{ROUNDING}: {:5.2}%  in patches: {:6.3}%",
+            "{index:02} {:<16} exact {:6.2}%  edges {:5.2}%  in patches {:6.3}%",
             view.name,
-            100.0 - share(&off(0)) * 100.0,
-            edges * 100.0,
-            patches * 100.0
+            verdict.exact * 100.0,
+            verdict.edges * 100.0,
+            verdict.patches * 100.0
         );
-        wrong += usize::from(edges > EDGE_SHARE || patches > PATCH_SHARE);
-        save_all(&folder, index, view, &ours)?;
+        wrong += usize::from(verdict.edges > EDGE_SHARE || verdict.patches > PATCH_SHARE);
+        save_all(&folder, &format!("{index:02}-{}", view.name), view, &ours)?;
     }
     assert!(
         wrong == 0,

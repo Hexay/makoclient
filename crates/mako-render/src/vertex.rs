@@ -143,6 +143,23 @@ impl PackedVertex {
         }
     }
 
+    /// This vertex with the brightness of `other`, a vertex of the same face.
+    pub const fn shaded_like(self, other: Self) -> Self {
+        let (high, low) = if self.is_model() {
+            (
+                3 << AO_HIGH_SHIFT,
+                AO_MASK << AO_SHIFT | 7 << MODEL_SHADE_SHIFT,
+            )
+        } else {
+            (0, AO_MASK << AO_SHIFT)
+        };
+        Self {
+            w0: self.w0 & !high | other.w0 & high,
+            w1: self.w1,
+            w2: self.w2 & !low | other.w2 & low,
+        }
+    }
+
     pub const fn is_model(self) -> bool {
         (self.w0 >> FACE_SHIFT) & 7 == FACE_MODEL
     }
@@ -628,7 +645,14 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["vs_main", "fs_opaque", "fs_cutout", "fs_translucent"]
+            [
+                "vs_main",
+                "vs_moving",
+                "fs_opaque",
+                "fs_cutout",
+                "fs_moving",
+                "fs_translucent"
+            ]
         );
     }
 

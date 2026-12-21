@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use mako_assets::{Blockstate, ModelJsonCache, VersionJar, bake_cached, blockstate_path};
+use mako_assets::{Blockstate, Dir, ModelJsonCache, VersionJar, bake_cached, blockstate_path};
 use mako_world::BlockState;
 use mako_world::blocks::render_tables;
 use mako_world::model_state::{self, Dynamic};
@@ -173,7 +173,8 @@ impl ModelSet {
                 continue;
             };
             let at = |c: [u16; 3]| c.map(|v| model_position::decode(u32::from(v)));
-            quads.push(mako_assets::HeldQuad {
+            let quad = mako_assets::HeldQuad {
+                atlas: None,
                 corners: quad.corners.map(at),
                 uv: quad.uvs.map(|[u, v]| {
                     let scale = icon[2] / (UV_STEPS * 16.0);
@@ -184,12 +185,14 @@ impl ModelSet {
                 }),
                 normal: NORMALS[usize::from(quad.normal).min(5)],
                 tint: mako_assets::TINT_NONE,
-            });
+            };
+            // Faces of blocks are listed the other way around than those of entities.
+            quads.push(quad.flipped());
         }
         mako_assets::HeldModel {
             quads,
             block: true,
-            frame_turned: false,
+            builtin: mako_assets::Builtin::None,
             third_person: mako_assets::ItemDisplay::default(),
             first_person: mako_assets::ItemDisplay::default(),
             head: mako_assets::ItemDisplay::default(),
@@ -267,7 +270,9 @@ impl Builder {
         };
         let id = state.id();
         let start = set.quads.len() as u32;
-        for quad in &baked.quads {
+        let mut quads: Vec<_> = baked.quads.iter().collect();
+        quads.sort_by_key(|quad| (quad.cull.map_or(usize::MAX, Dir::client_order), quad.order));
+        for quad in quads {
             let Some(tile) = self.tile(set, &quad.texture) else {
                 continue;
             };

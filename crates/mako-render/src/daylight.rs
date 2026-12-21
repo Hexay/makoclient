@@ -13,7 +13,7 @@ pub const PLAINS_TEMPERATURE: f32 = 0.8;
 pub const UNLIMITED_FOG_CHUNKS: u32 = 32;
 pub const FOG_START_FRACTION: f32 = 0.75;
 
-const FOG_BASE: [f32; 3] = [0.752_941_2, 0.847_058_83, 1.0];
+pub(crate) const FOG_BASE: [f32; 3] = [0.752_941_2, 0.847_058_83, 1.0];
 const THICK_FOG_START: f32 = 0.05;
 const THICK_FOG_END: f32 = 0.5;
 const THICK_FOG_RANGE_CAP: f32 = 192.0;
@@ -55,8 +55,12 @@ pub struct SkyState {
     pub camera_y: f32,
     pub flat: bool,
     pub fog_start: f32,
-    /// The 1.21 water fog: the biome's water fog colour and a denser fog than 1.8.9's.
-    pub modern_water_fog: bool,
+    /// The look of 1.21.11, which differs in the shapes, the colours and the fog of water.
+    pub modern: bool,
+    /// How far a boss darkens the fog of 1.8.9, from 0 to 1.
+    pub boss_darkness: f32,
+    /// From the camera to the feet, around which 1.8.9 builds its sky.
+    pub sky_drop: [f32; 3],
     /// The sky colour of the biome around the camera (1.21 biomes name it); `None` derives it
     /// from `temperature` like 1.8.9.
     pub biome_sky: Option<[f32; 3]>,
@@ -81,7 +85,9 @@ impl Default for SkyState {
             camera_y: 65.62,
             flat: false,
             fog_start: FOG_START_FRACTION,
-            modern_water_fog: false,
+            modern: false,
+            boss_darkness: 0.0,
+            sky_drop: [0.0; 3],
             biome_sky: None,
             biome_fog: None,
         }
@@ -311,7 +317,7 @@ pub fn weathered_sun_brightness(angle: f32, weather: WeatherView) -> f32 {
     day * 0.8 + 0.2
 }
 
-fn luminance(color: [f32; 3]) -> f32 {
+pub(crate) fn luminance(color: [f32; 3]) -> f32 {
     color[0] * 0.3 + color[1] * 0.59 + color[2] * 0.11
 }
 
@@ -426,16 +432,24 @@ pub struct Glow {
 }
 
 pub fn horizon_glow(angle: f32) -> Option<Glow> {
-    let c = (angle * 2.0 * PI).cos();
+    horizon_glow_with(angle, f32::sin, f32::cos)
+}
+
+pub(crate) fn horizon_glow_with(
+    angle: f32,
+    sin: impl Fn(f32) -> f32,
+    cos: impl Fn(f32) -> f32,
+) -> Option<Glow> {
+    let c = cos(angle * 2.0 * PI);
     if c <= -0.4 || c >= 0.4 {
         return None;
     }
     let s = c / 0.4 * 0.5 + 0.5;
-    let alpha = 1.0 - (1.0 - (s * PI).sin()) * 0.99;
+    let alpha = 1.0 - (1.0 - sin(s * PI)) * 0.99;
     Some(Glow {
         color: [s * 0.3 + 0.7, s * s * 0.7 + 0.2, 0.2],
         alpha: alpha * alpha,
-        east: (angle * 2.0 * PI).sin() < 0.0,
+        east: sin(angle * 2.0 * PI) < 0.0,
     })
 }
 
@@ -452,7 +466,14 @@ pub struct Environment {
     pub fog_start: f32,
     /// How far the dark void plane lies below the eye: the eye height above the horizon (63, 0 in a
     /// superflat world), or 0 at and below it (the plane then stays 16 blocks down).
+    /// In 1.8.9 the signed height of the eyes above the horizon.
     pub void_drop: f32,
+    pub classic: bool,
+    pub sky_drop: [f32; 3],
+    /// The fog that 1.8.9 puts on the sky itself.
+    pub sky_fog: FogShape,
+    /// The colour of the clouds of 1.8.9.
+    pub clouds: [f32; 3],
 }
 
 impl Environment {
@@ -461,6 +482,9 @@ impl Environment {
     }
 
     pub fn with_weather(state: SkyState, render_chunks: Option<u32>, weather: WeatherView) -> Self {
+        if !state.modern {
+            return crate::classic_environment::environment(state, render_chunks, weather);
+        }
         let chunks = render_chunks.unwrap_or(UNLIMITED_FOG_CHUNKS).max(1);
         let mut far = chunks as f32 * 16.0;
         let angle = celestial_angle(state.time);
@@ -488,7 +512,7 @@ impl Environment {
         let mut hidden = false;
         let density = fluid_fog_density(state.medium, state.respiration, state.water_breathing);
         if let Some(density) = density {
-            let modern_water = state.modern_water_fog && state.medium == Medium::Water;
+            let modern_water = state.medium == Medium::Water;
             fog = if state.medium == Medium::Lava {
                 LAVA_FOG
             } else if modern_water {
@@ -561,6 +585,10 @@ impl Environment {
             shape,
             bodies_hidden: hidden,
             fog_start: state.fog_start.clamp(FOG_START_FRACTION, 0.99),
+            classic: false,
+            sky_drop: [0.0; 3],
+            sky_fog: shape,
+            clouds: [1.0; 3],
             void_drop: (state.camera_y - if state.flat { 0.0 } else { VANILLA_HORIZON }).max(0.0),
         }
     }
@@ -737,6 +765,7 @@ mod tests {
             SkyState {
                 time: 6000.0,
                 dimension: Dimension::Nether,
+                modern: true,
                 ..SkyState::default()
             },
             Some(8),
@@ -749,6 +778,7 @@ mod tests {
         let env = Environment::new(
             SkyState {
                 dimension,
+                modern: true,
                 ..SkyState::default()
             },
             Some(chunks),
@@ -801,7 +831,14 @@ mod tests {
             Some(8),
         );
         let plains = Environment::new(SkyState::default(), Some(8));
-        assert_eq!(plains.sky, sky_color(celestial_angle(6000.0), 0.8));
+        let exact = sky_color(celestial_angle(6000.0), 0.8);
+        assert!(
+            plains
+                .sky
+                .iter()
+                .zip(exact)
+                .all(|(a, b)| (a - b).abs() < 1.0 / 255.0)
+        );
         assert!(cold.sky != hot.sky && cold.sky != plains.sky);
         assert!(close(cold.sky[2], 1.0) && close(hot.sky[2], 1.0));
         assert!(cold.sky[0] > hot.sky[0]);
@@ -821,8 +858,7 @@ mod tests {
         let env = Environment::new(medium(Medium::Water), Some(12));
         assert_eq!(env.fog, [0.02, 0.02, 0.2]);
         assert_eq!(env.shape, FogShape::Exponential(0.1));
-        assert!(env.far <= FLUID_SKY_RANGE);
-        assert_eq!(env.body_alpha(), 0.0);
+        assert_eq!(env.body_alpha(), 1.0);
         let uniform = env.fog_uniform(Vec3::ZERO);
         assert_eq!(bytemuck::bytes_of(&uniform).len(), 48);
         assert_eq!(uniform.eye_start[3], -1.0);
@@ -907,7 +943,6 @@ mod tests {
             Some(8),
         );
         assert!(night.fog[2] < 0.2 * 0.5, "{:?}", night.fog);
-        assert_eq!(night.sky, night.fog);
         assert_eq!(
             skylight_subtracted(celestial_angle(6000.0), WeatherView::default()),
             0
@@ -967,7 +1002,7 @@ mod tests {
         };
         assert!((drop(5.62, true) - 5.62).abs() < 1e-5);
         assert!((drop(70.0, false) - 7.0).abs() < 1e-5);
-        assert_eq!(drop(40.0, false), 0.0);
+        assert_eq!(drop(40.0, false), -23.0);
     }
 
     #[test]
@@ -1165,6 +1200,7 @@ mod tests {
         let state = SkyState {
             time: 6000.0,
             dimension: Dimension::Nether,
+            modern: true,
             ..SkyState::default()
         };
         let env = Environment::with_weather(state, Some(8), storm(1.0, 1.0, 1.0));
@@ -1191,6 +1227,7 @@ pub struct Lighting {
     /// 1.8.9 formula, which folds the weather into `sun`.
     pub sky_rg: f32,
     pub sky_b: f32,
+    pub boss_darkness: f32,
 }
 
 const END_LIGHT: [f32; 3] = [0.22, 0.28, 0.25];
@@ -1271,6 +1308,7 @@ impl Lighting {
         fullbright: 0.0,
         sky_rg: 0.0,
         sky_b: 0.0,
+        boss_darkness: 0.0,
     };
 
     fn level(&self, level: f32) -> f32 {
@@ -1450,6 +1488,7 @@ mod end_fog_tests {
                 biome_sky: Some(end),
                 eye_y: 71.0,
                 flat: true,
+                modern: true,
                 ..SkyState::default()
             },
             None,

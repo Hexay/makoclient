@@ -5,6 +5,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use mako_assets::Image;
 
+use crate::classic_sky;
 use crate::custom_sky::{
     self, Blend, BuiltinSky, CustomSkyLook, LayerProps, MAX_LAYERS, PackLayer, SkyPreview,
     SkySource,
@@ -37,7 +38,15 @@ const GLOW_START: usize = MOON_START + 6;
 const GLOW_VERTICES: usize = GLOW_SEGMENTS * 3;
 const PREVIEW_GLOW_START: usize = GLOW_START + GLOW_VERTICES;
 const PREVIEW_MOON_START: usize = PREVIEW_GLOW_START + GLOW_VERTICES;
-const TOTAL_VERTICES: usize = PREVIEW_MOON_START + 6;
+const CLASSIC_PLANES: usize = PREVIEW_MOON_START + 6;
+const CLASSIC_PIT: usize = CLASSIC_PLANES + classic_sky::PLANE_VERTICES * 3;
+const CLASSIC_STARS: usize = CLASSIC_PIT + classic_sky::PIT_VERTICES;
+const CLASSIC_SUN: usize = CLASSIC_STARS + classic_sky::STAR_VERTICES;
+const CLASSIC_MOON: usize = CLASSIC_SUN + 6;
+const CLASSIC_END: usize = CLASSIC_MOON + 6;
+const TOTAL_VERTICES: usize = CLASSIC_END + classic_sky::END_VERTICES;
+/// 1.8.9 draws no sky at less.
+const CLASSIC_MIN_FAR: f32 = 64.0;
 const LAYER_STRIDE: u64 = 256;
 const LAYER_SIZE: u64 = 80;
 const BUILTIN: usize = usize::MAX;
@@ -52,10 +61,10 @@ const PREVIEW_FAR: f32 = 4000.0;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
-struct SkyVertex {
-    pos: [f32; 3],
-    uv: [f32; 2],
-    color: [f32; 4],
+pub(crate) struct SkyVertex {
+    pub pos: [f32; 3],
+    pub uv: [f32; 2],
+    pub color: [f32; 4],
 }
 
 const VERTEX_SIZE: u64 = std::mem::size_of::<SkyVertex>() as u64;
@@ -70,6 +79,8 @@ struct SkyUniform {
     fog: [f32; 4],
     void_color: [f32; 4],
     params: [f32; 4],
+    sky_fog: [f32; 4],
+    horizon: [f32; 4],
 }
 
 #[repr(C)]
@@ -108,7 +119,12 @@ fn sky_uniform(view_proj: &Mat4, env: &Environment, stars: f32) -> SkyUniform {
     SkyUniform {
         view_proj: view_proj.to_cols_array_2d(),
         inverse_view_proj: view_proj.inverse().to_cols_array_2d(),
-        celestial: Mat4::from_rotation_z(TAU * env.angle).to_cols_array_2d(),
+        celestial: if env.classic {
+            classic_sky::celestial(env.angle)
+        } else {
+            Mat4::from_rotation_z(TAU * env.angle)
+        }
+        .to_cols_array_2d(),
         sky: [env.sky[0], env.sky[1], env.sky[2], 1.0],
         fog: [env.fog[0], env.fog[1], env.fog[2], 1.0],
         void_color: [
@@ -118,6 +134,13 @@ fn sky_uniform(view_proj: &Mat4, env: &Environment, stars: f32) -> SkyUniform {
             1.0,
         ],
         params: [stars, env.far, env.body_alpha(), env.void_drop],
+        sky_fog: classic_sky::fog_params(env.sky_fog, env),
+        horizon: [
+            -env.void_drop,
+            env.sky_drop[0],
+            env.sky_drop[1],
+            env.sky_drop[2],
+        ],
     }
 }
 
@@ -162,13 +185,13 @@ fn builtin_slot(sky: BuiltinSky) -> usize {
     }
 }
 
-const BLANK: SkyVertex = SkyVertex {
+pub(crate) const BLANK: SkyVertex = SkyVertex {
     pos: [0.0; 3],
     uv: [0.0; 2],
     color: [0.0; 4],
 };
 
-fn quad(points: [[f32; 3]; 4], uvs: [[f32; 2]; 4], color: [f32; 4]) -> [SkyVertex; 6] {
+pub(crate) fn quad(points: [[f32; 3]; 4], uvs: [[f32; 2]; 4], color: [f32; 4]) -> [SkyVertex; 6] {
     let v = |i: usize| SkyVertex {
         pos: points[i],
         uv: uvs[i],
@@ -345,6 +368,9 @@ struct Pipelines {
     stars: wgpu::RenderPipeline,
     body: wgpu::RenderPipeline,
     layers: [wgpu::RenderPipeline; Blend::COUNT],
+    ground: wgpu::RenderPipeline,
+    classic_stars: wgpu::RenderPipeline,
+    end: wgpu::RenderPipeline,
 }
 
 pub struct SkyRenderer {
@@ -382,6 +408,15 @@ pub struct SkyRenderer {
     last_seconds: Option<f32>,
     show_sun: bool,
     show_moon: bool,
+    /// What the 1.8.9 sky shows now, or none in the look of 1.21.11.
+    classic: Option<ClassicSky>,
+    end_group: Option<wgpu::BindGroup>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ClassicSky {
+    Day { below_horizon: bool },
+    End,
 }
 
 impl SkyRenderer {
@@ -414,6 +449,18 @@ impl SkyRenderer {
             SUN_START as u64 * VERTEX_SIZE,
             bytemuck::cast_slice(&body_quad(BODY_DISTANCE, SUN_HALF, [0.0, 0.0, 1.0, 1.0])),
         );
+        for (start, shape) in [
+            (CLASSIC_PLANES, classic_sky::planes()),
+            (CLASSIC_STARS, classic_sky::stars()),
+            (CLASSIC_SUN, classic_sky::sun().to_vec()),
+            (CLASSIC_END, classic_sky::end()),
+        ] {
+            queue.write_buffer(
+                &vertices,
+                start as u64 * VERTEX_SIZE,
+                bytemuck::cast_slice(&shape),
+            );
+        }
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("sky bodies"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -531,6 +578,7 @@ impl SkyRenderer {
                     vertex: &str,
                     fragment: &str,
                     blend: Option<wgpu::BlendState>,
+                    cull_mode: Option<wgpu::Face>,
                     compare: wgpu::CompareFunction| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
@@ -547,7 +595,10 @@ impl SkyRenderer {
                         ],
                     })],
                 },
-                primitive: Default::default(),
+                primitive: wgpu::PrimitiveState {
+                    cull_mode,
+                    ..Default::default()
+                },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
                     depth_write_enabled: Some(false),
@@ -585,6 +636,7 @@ impl SkyRenderer {
                 "vs_plane",
                 "fs_plane",
                 None,
+                None,
                 compare,
             ),
             glow: make(
@@ -593,6 +645,7 @@ impl SkyRenderer {
                 "vs_flat",
                 "fs_color",
                 Some(wgpu::BlendState::ALPHA_BLENDING),
+                None,
                 compare,
             ),
             stars: make(
@@ -601,6 +654,7 @@ impl SkyRenderer {
                 "vs_celestial",
                 "fs_star",
                 Some(wgpu::BlendState::ALPHA_BLENDING),
+                None,
                 compare,
             ),
             body: make(
@@ -609,6 +663,34 @@ impl SkyRenderer {
                 "vs_celestial",
                 "fs_body",
                 Some(additive),
+                None,
+                compare,
+            ),
+            ground: make(
+                &pipeline_layout,
+                "sky and void",
+                "vs_ground",
+                "fs_ground",
+                None,
+                Some(wgpu::Face::Back),
+                compare,
+            ),
+            classic_stars: make(
+                &pipeline_layout,
+                "1.8.9 stars",
+                "vs_celestial",
+                "fs_classic_star",
+                Some(additive),
+                None,
+                compare,
+            ),
+            end: make(
+                &pipeline_layout,
+                "end sky",
+                "vs_flat",
+                "fs_end",
+                None,
+                None,
                 compare,
             ),
             layers: Blend::ALL.map(|blend| {
@@ -618,6 +700,7 @@ impl SkyRenderer {
                     "vs_plane",
                     "fs_layer",
                     Some(blend.state()),
+                    None,
                     compare,
                 )
             }),
@@ -657,6 +740,8 @@ impl SkyRenderer {
             last_seconds: None,
             show_sun: true,
             show_moon: true,
+            classic: None,
+            end_group: None,
         }
     }
 
@@ -750,6 +835,27 @@ impl SkyRenderer {
         self.has_bodies = true;
         self.moon_phase_uploaded = None;
         self.preview_moon_phase = None;
+        true
+    }
+
+    pub fn set_end_texture(&mut self, image: &Image) -> bool {
+        if !valid_image(image, 1, 1) {
+            return false;
+        }
+        let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("end sky"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            ..Default::default()
+        });
+        let view = body_texture(&self.device, &self.queue, "end sky", image);
+        self.end_group = Some(Self::group(
+            &self.device,
+            &self.layout,
+            &self.uniform,
+            &sampler,
+            &view,
+        ));
         true
     }
 
@@ -851,6 +957,7 @@ impl SkyRenderer {
         let env = Environment::new(
             SkyState {
                 time,
+                modern: true,
                 ..SkyState::default()
             },
             Some(PREVIEW_CHUNKS),
@@ -1071,7 +1178,17 @@ impl SkyRenderer {
         time: f64,
         seconds: f32,
     ) {
-        self.active = env.dimension == Dimension::Overworld;
+        self.classic = env.classic.then_some(match env.dimension {
+            Dimension::End => ClassicSky::End,
+            _ => ClassicSky::Day {
+                below_horizon: env.void_drop < 0.0,
+            },
+        });
+        self.active = match env.dimension {
+            Dimension::Overworld => !env.classic || env.far >= CLASSIC_MIN_FAR,
+            Dimension::Nether => false,
+            Dimension::End => env.classic && env.far >= CLASSIC_MIN_FAR,
+        };
         if !self.active {
             return;
         }
@@ -1080,7 +1197,11 @@ impl SkyRenderer {
         uniforms.set(Slot::Sky, bytemuck::bytes_of(&uniform));
         self.has_stars = stars > 0.0;
         let glow = horizon_glow(env.angle).map(|glow| Glow {
-            alpha: glow.alpha * env.body_alpha(),
+            alpha: if env.classic {
+                glow.alpha
+            } else {
+                glow.alpha * env.body_alpha()
+            },
             ..glow
         });
         self.has_glow = glow.is_some_and(|glow| glow.alpha > 0.0);
@@ -1099,6 +1220,23 @@ impl SkyRenderer {
                 &self.vertices,
                 MOON_START as u64 * VERTEX_SIZE,
                 bytemuck::cast_slice(&body_quad(-BODY_DISTANCE, MOON_HALF, moon_rect(phase))),
+            );
+            self.queue.write_buffer(
+                &self.vertices,
+                CLASSIC_MOON as u64 * VERTEX_SIZE,
+                bytemuck::cast_slice(&classic_sky::moon(moon_rect(phase))),
+            );
+        }
+        if matches!(
+            self.classic,
+            Some(ClassicSky::Day {
+                below_horizon: true
+            })
+        ) {
+            self.queue.write_buffer(
+                &self.vertices,
+                CLASSIC_PIT as u64 * VERTEX_SIZE,
+                bytemuck::cast_slice(&classic_sky::pit(env.void_drop)),
             );
         }
     }
@@ -1120,44 +1258,85 @@ impl SkyRenderer {
             return;
         }
         pass.set_vertex_buffer(0, self.vertices.slice(..));
+        if self.classic == Some(ClassicSky::End) {
+            if let Some(group) = &self.end_group {
+                pass.set_bind_group(0, group, &[]);
+                pass.set_pipeline(&pipelines.end);
+                pass.draw(Self::range(CLASSIC_END, classic_sky::END_VERTICES), 0..1);
+            }
+            return;
+        }
+        let planes = classic_sky::PLANE_VERTICES;
         pass.set_bind_group(0, &self.sun_group, &[]);
-        pass.set_pipeline(&pipelines.plane);
-        pass.draw(Self::range(PLANE_START, PLANE_VERTICES), 0..1);
+        if self.classic.is_some() {
+            pass.set_pipeline(&pipelines.ground);
+            pass.draw(Self::range(CLASSIC_PLANES, planes), 0..1);
+        } else {
+            pass.set_pipeline(&pipelines.plane);
+            pass.draw(Self::range(PLANE_START, PLANE_VERTICES), 0..1);
+        }
         if self.has_glow {
             pass.set_pipeline(&pipelines.glow);
             pass.draw(Self::range(GLOW_START, GLOW_VERTICES), 0..1);
         }
-        if self.draw_count > 0 {
-            for (slot, &(index, blend)) in self.draws[..self.draw_count].iter().enumerate() {
-                let group = if index == BUILTIN {
-                    self.builtin.as_ref().map(|(_, group)| group)
-                } else {
-                    self.pack.get(index).map(|layer| &layer.group)
-                };
-                let Some(group) = group else {
-                    continue;
-                };
-                pass.set_pipeline(&pipelines.layers[blend.index()]);
-                pass.set_bind_group(0, group, &[]);
-                pass.set_bind_group(1, &self.layer_groups[slot], &[]);
-                pass.draw(Self::range(PLANE_START, PLANE_VERTICES), 0..1);
-            }
-            pass.set_bind_group(0, &self.sun_group, &[]);
-        }
+        self.draw_layers(pipelines, pass);
         if self.has_stars {
-            pass.set_pipeline(&pipelines.stars);
-            pass.draw(Self::range(STAR_START, STAR_VERTICES), 0..1);
+            if self.classic.is_some() {
+                pass.set_pipeline(&pipelines.classic_stars);
+                let stars = Self::range(CLASSIC_STARS, classic_sky::STAR_VERTICES);
+                pass.draw(stars, 0..1);
+            } else {
+                pass.set_pipeline(&pipelines.stars);
+                pass.draw(Self::range(STAR_START, STAR_VERTICES), 0..1);
+            }
         }
         if self.has_bodies {
+            let (sun, moon) = if self.classic.is_some() {
+                (CLASSIC_SUN, CLASSIC_MOON)
+            } else {
+                (SUN_START, MOON_START)
+            };
             pass.set_pipeline(&pipelines.body);
             if self.show_sun {
-                pass.draw(Self::range(SUN_START, 6), 0..1);
+                pass.draw(Self::range(sun, 6), 0..1);
             }
             if self.show_moon {
                 pass.set_bind_group(0, &self.moon_group, &[]);
-                pass.draw(Self::range(MOON_START, 6), 0..1);
+                pass.draw(Self::range(moon, 6), 0..1);
             }
         }
+        if let Some(ClassicSky::Day { below_horizon }) = self.classic {
+            pass.set_pipeline(&pipelines.ground);
+            if below_horizon {
+                let black = Self::range(
+                    CLASSIC_PLANES + planes * 2,
+                    planes + classic_sky::PIT_VERTICES,
+                );
+                pass.draw(black, 0..1);
+            }
+            pass.draw(Self::range(CLASSIC_PLANES + planes, planes), 0..1);
+        }
+    }
+
+    fn draw_layers(&self, pipelines: &Pipelines, pass: &mut wgpu::RenderPass<'_>) {
+        if self.draw_count == 0 {
+            return;
+        }
+        for (slot, &(index, blend)) in self.draws[..self.draw_count].iter().enumerate() {
+            let group = if index == BUILTIN {
+                self.builtin.as_ref().map(|(_, group)| group)
+            } else {
+                self.pack.get(index).map(|layer| &layer.group)
+            };
+            let Some(group) = group else {
+                continue;
+            };
+            pass.set_pipeline(&pipelines.layers[blend.index()]);
+            pass.set_bind_group(0, group, &[]);
+            pass.set_bind_group(1, &self.layer_groups[slot], &[]);
+            pass.draw(Self::range(PLANE_START, PLANE_VERTICES), 0..1);
+        }
+        pass.set_bind_group(0, &self.sun_group, &[]);
     }
 }
 

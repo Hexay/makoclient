@@ -20,6 +20,7 @@ final class ChunkBuilds {
 	/** The client grows a full chunk buffer too late when liquids fill it, and its build thread then dies. */
 	static void widenBuffers(WorldRenderer world) throws ReflectiveOperationException {
 		Object builder = field(WorldRenderer.class, "chunkBuilder").get(world);
+		method(builder.getClass(), "stop").invoke(builder);
 		Object nearThread = field(builder.getClass(), "renderThread").get(builder);
 		List<Object> storages = new ArrayList<>((Collection<?>) field(builder.getClass(), "threadBuffers").get(builder));
 		storages.add(field(nearThread.getClass(), "buffers").get(nearThread));

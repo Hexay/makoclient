@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use glam::{Mat4, Vec3};
 use serde::Deserialize;
 
-use crate::player_model::{PartKind, SkinBox, box_faces};
+use crate::player_model::{PartKind, SkinBox, faces_by_side};
 
 pub const MAX_JSON_BYTES: usize = 256 * 1024;
 pub const MAX_BONES: usize = 64;
@@ -430,7 +430,7 @@ fn cube_quads(
         Some(UvSpec::Faces(_)) => (0.0, 0.0),
         None => return bad("a cube has no uv"),
     };
-    let faces = box_faces(&SkinBox {
+    let faces = faces_by_side(&SkinBox {
         part,
         uv: [u, v],
         origin: Vec3::new(

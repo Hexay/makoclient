@@ -2,8 +2,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use mako_assets::{
-    BANNER_TEXTURE_AT, GuiAtlas, HeldModel, ICON, ItemModel, ItemModels, banner_slot_origin,
-    frame_key,
+    BANNER_TEXTURE_AT, FRAME_MODEL, GuiAtlas, HeldModel, ICON, ItemModel, ItemModels, Layer,
+    MAP_FRAME_MODEL, TileAnimation, banner_slot_origin, frame_key,
 };
 use mako_render::tile_mesh::dye_color;
 use mako_render::{Color, HeldItem, Ui, rgb, skull_gui_uv_shift};
@@ -109,7 +109,28 @@ fn frames(atlas: &GuiAtlas, stem: &str) -> Vec<[f32; 3]> {
 
 fn shaded(color: u32, shade: f32) -> Color {
     let c = rgb(color);
-    [c[0] * shade, c[1] * shade, c[2] * shade, 1.0]
+    let [r, g, b] = [c[0], c[1], c[2]].map(|c| (c * shade).min(1.0));
+    [r, g, b, 1.0]
+}
+
+fn flat_shine(ui: &mut Ui, x: f32, y: f32, layers: &[Layer]) {
+    let corners =
+        |[u, v, size]: [f32; 3]| [[u, v], [u + size, v], [u + size, v + size], [u, v + size]];
+    let pos = corners([0.0, 0.0, ICON as f32]);
+    let mask = |i: usize| {
+        layers
+            .get(i)
+            .or(layers.first())
+            .map(|layer| corners(layer.icon))
+    };
+    let (Some(first), Some(second)) = (mask(0), mask(1)) else {
+        return;
+    };
+    for layer in layers {
+        let [du, dv] = layer.atlas;
+        let atlas = corners(layer.icon).map(|[u, v]| [u + du, v + dv]);
+        ui.shine(x, y, &pos, [&first, &second], &atlas);
+    }
 }
 
 fn banner_color(damage: i16) -> u32 {
@@ -117,7 +138,7 @@ fn banner_color(damage: i16) -> u32 {
     (((r * 255.0) as u32) << 16) | (((g * 255.0) as u32) << 8) | (b * 255.0) as u32
 }
 
-fn potion_color(damage: i16) -> u32 {
+pub fn potion_color(damage: i16) -> u32 {
     match damage & 15 {
         1 => 0xcd5cab,
         2 => 0x7cafc6,
@@ -150,6 +171,16 @@ impl ItemIcons {
         }
     }
 
+    /// Lets blocks in menus and hands move like those in the world.
+    pub fn link(&self, animations: &mut [TileAnimation]) {
+        for animation in animations {
+            let icon = self.icons.get(&format!("blocks/{}", animation.name));
+            animation.icon = icon
+                .filter(|[_, _, size]| *size == animation.size as f32)
+                .map(|&[u, v, _]| [u as u32, v as u32]);
+        }
+    }
+
     pub fn new(models: ItemModels, atlas: &GuiAtlas) -> Self {
         Self {
             models,
@@ -174,8 +205,12 @@ impl ItemIcons {
             (0..4096u16)
                 .filter_map(|raw| {
                     let state = BlockState(raw);
-                    let model = set.resolve(state, [0; 3], |_, _, _| BlockState::AIR, || 0)?;
-                    (!set.quads(model).is_empty()).then(|| (raw, set.held_model(model, &lookup)))
+                    let model = set
+                        .resolve(state, [0; 3], |_, _, _| BlockState::AIR, || 0)
+                        .filter(|model| !set.quads(model).is_empty())
+                        .map(|model| set.held_model(model, &lookup))
+                        .or_else(|| mako_render::plain_model(state, &lookup))?;
+                    Some((raw, model))
                 })
                 .collect()
         });
@@ -184,7 +219,13 @@ impl ItemIcons {
             enchanted: false,
             uv_shift: [0.0; 2],
             skull_skin: None,
-            tints: [[1.0; 4]; 5],
+            tints: [
+                rgb(self.grass),
+                rgb(self.foliage),
+                [1.0; 4],
+                [1.0; 4],
+                [1.0; 4],
+            ],
         })
     }
 
@@ -219,6 +260,12 @@ impl ItemIcons {
             .get(needles::frame(turn, frames.len()))
             .copied()
             .unwrap_or(base)
+    }
+
+    /// The empty item frame, or the wider one around a map.
+    pub fn frame(&self, map: bool) -> Option<HeldItem<'_>> {
+        let name = if map { MAP_FRAME_MODEL } else { FRAME_MODEL };
+        self.held_named(name, &Worn::plain(0))
     }
 
     pub fn held(&self, worn: &Worn) -> Option<HeldItem<'_>> {
@@ -267,9 +314,9 @@ impl ItemIcons {
             (18, _) => match damage & 3 {
                 1 => SPRUCE_LEAVES,
                 2 => BIRCH_LEAVES,
-                _ => self.foliage,
+                _ => BASIC_FOLIAGE,
             },
-            (161, _) => self.foliage,
+            (161, _) => BASIC_FOLIAGE,
             (31, _) if damage != 0 => self.grass,
             (175, _) if matches!(damage, 2 | 3) => self.grass,
             (425, 0) => banner_color(damage),
@@ -336,9 +383,9 @@ impl ItemIcons {
                     let icon = self.needle_icon(stack.item, layer.icon);
                     let src = [icon[0], icon[1], icon[2], icon[2]];
                     ui.sprite(x, y, ICON as f32, ICON as f32, src, color);
-                    if glint {
-                        ui.glint_sprite(x, y, ICON as f32, ICON as f32, src);
-                    }
+                }
+                if glint {
+                    flat_shine(ui, x, y, layers);
                 }
             }
             ItemModel::Block(quads) => {
@@ -369,8 +416,9 @@ impl ItemIcons {
                             },
                         );
                     ui.quad(x, y, &quad.pos, &uv, shaded(tint, shade));
-                    if glint {
-                        ui.glint_quad(x, y, &quad.pos, &uv);
+                    if let Some([du, dv]) = quad.atlas.filter(|_| glint) {
+                        let atlas = uv.map(|[u, v]| [u + du, v + dv]);
+                        ui.shine(x, y, &quad.pos, [&uv; 2], &atlas);
                     }
                 }
             }
@@ -463,7 +511,7 @@ mod tests {
         };
         assert_eq!(icons.tint(&ItemStack::new(2, 1, 0), 0), 0x123456);
         assert_eq!(icons.tint(&ItemStack::new(18, 1, 1), 0), SPRUCE_LEAVES);
-        assert_eq!(icons.tint(&ItemStack::new(18, 1, 4), 0), 0x654321);
+        assert_eq!(icons.tint(&ItemStack::new(18, 1, 4), 0), BASIC_FOLIAGE);
         assert_eq!(icons.tint(&ItemStack::new(31, 1, 0), 0), WHITE);
         assert_eq!(icons.tint(&ItemStack::new(31, 1, 1), 0), 0x123456);
         assert_eq!(icons.tint(&ItemStack::new(298, 1, 0), 0), LEATHER);

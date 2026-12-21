@@ -2,6 +2,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use mako_assets::Image;
 
+use crate::classic_cloud_painter::Painter;
 use crate::daylight::{Dimension, Environment, brightness, horizon_glow};
 use crate::frame_uniforms::{FrameUniforms, Slot};
 use crate::queue_gate::GatedQueue;
@@ -27,6 +28,8 @@ const RAIN_GREY: f32 = 0.6;
 const THUNDER_GREY: f32 = 0.35;
 const INITIAL_VERTICES: usize = 4096;
 const NEAR_MARGIN: f32 = 0.1;
+/// 1.8.9 draws its clouds this many times farther than the view distance.
+pub const CLASSIC_FAR: f32 = 4.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CloudSettings {
@@ -269,6 +272,10 @@ pub struct CloudRenderer {
     active: bool,
     fancy: bool,
     cull: bool,
+    formats: [wgpu::TextureFormat; 2],
+    painter: Option<Painter>,
+    /// Whether to draw the clouds of 1.8.9 now.
+    classic: bool,
 }
 
 impl CloudRenderer {
@@ -369,6 +376,9 @@ impl CloudRenderer {
             active: false,
             fancy: true,
             cull: false,
+            formats: [color_format, depth_format],
+            painter: None,
+            classic: false,
         }
     }
 
@@ -381,9 +391,16 @@ impl CloudRenderer {
         })
     }
 
-    pub fn set_mask(&mut self, image: &Image) -> bool {
+    pub fn set_mask(&mut self, uniforms: &FrameUniforms, image: &Image) -> bool {
         match CloudMask::from_image(image) {
             Some(mask) => {
+                self.painter = Some(Painter::new(
+                    &self.device,
+                    &self.queue,
+                    uniforms.binding(Slot::Clouds, Painter::UNIFORM_SIZE),
+                    self.formats,
+                    image,
+                ));
                 self.mask = Some(mask);
                 self.built = None;
                 true
@@ -409,6 +426,12 @@ impl CloudRenderer {
             self.active = false;
             return;
         };
+        self.classic = env.classic;
+        if let Some(painter) = self.painter.as_mut().filter(|_| env.classic) {
+            painter.prepare(uniforms, view_proj, eye, env, ticks, settings.fancy);
+            self.active = true;
+            return;
+        }
         let drift = drift(ticks);
         let cell = cell_size(settings.fancy);
         let shift = z_shift(settings.fancy);
@@ -452,6 +475,10 @@ impl CloudRenderer {
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if !self.active {
+            return;
+        }
+        if let Some(painter) = self.painter.as_ref().filter(|_| self.classic) {
+            painter.draw(pass);
             return;
         }
         pass.set_bind_group(0, &self.group, &[]);

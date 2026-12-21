@@ -16,6 +16,7 @@ use crate::frustum::Frustum;
 use crate::gpu_timing::Readback;
 use crate::light_texture::LightTexture;
 use crate::mesher::{FACE_SLOTS, SectionMesh, TerrainSettings};
+use crate::moving_blocks::{MAX_MOVING, MOVING_TINTS, MovingBlock, MovingRenderer, Shared};
 use crate::occlusion::Occlusion;
 use crate::queue_gate::GatedQueue;
 use crate::translucent_sort::TranslucentSort;
@@ -274,6 +275,7 @@ pub struct WorldRenderer {
     device: wgpu::Device,
     queue: GatedQueue,
     pipelines: [wgpu::RenderPipeline; 3],
+    moving: MovingRenderer,
     bind_group: wgpu::BindGroup,
     layout: wgpu::BindGroupLayout,
     frame_buffer: wgpu::Buffer,
@@ -313,6 +315,7 @@ pub struct WorldRenderer {
     ambient_light: f32,
     torch_flicker: f32,
     night_vision: f32,
+    boss_darkness: f32,
     fullbright: f32,
     end_light: bool,
     atlas_texture: wgpu::Texture,
@@ -608,13 +611,13 @@ impl WorldRenderer {
         });
         let origin_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("section origins"),
-            size: (MAX_SECTION_SLOTS * 16) as u64,
+            size: (MAX_SECTION_SLOTS as u64 + u64::from(MAX_MOVING)) * 16,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let palette_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("section tints"),
-            size: u64::from(PALETTE_ENTRIES) * 4,
+            size: u64::from(PALETTE_ENTRIES + MOVING_TINTS) * 4,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -777,6 +780,12 @@ impl WorldRenderer {
                 cache: None,
             })
         };
+        let moving = MovingRenderer::new(
+            device,
+            &shader,
+            &pipeline_layout,
+            (color_format, DEPTH_FORMAT),
+        );
         let back = Some(wgpu::Face::Back);
         let pipelines = [
             make("opaque", "fs_opaque", back, None, true),
@@ -794,6 +803,7 @@ impl WorldRenderer {
             device: device.clone(),
             queue: queue.clone(),
             pipelines,
+            moving,
             bind_group,
             layout,
             frame_buffer,
@@ -831,6 +841,7 @@ impl WorldRenderer {
             ambient_light: 0.0,
             torch_flicker: 0.0,
             night_vision: 0.0,
+            boss_darkness: 0.0,
             fullbright: 0.0,
             end_light: false,
             atlas_texture,
@@ -885,7 +896,13 @@ impl WorldRenderer {
         self.animator = (!animator.is_empty()).then_some(animator);
     }
 
-    pub fn advance_animations(&mut self, seconds: f64, all: bool) {
+    /// `icon` gets what the menus show too.
+    pub fn advance_animations(
+        &mut self,
+        seconds: f64,
+        all: bool,
+        mut icon: impl FnMut([u32; 2], u32, &[u8]),
+    ) {
         profiling::scope!("animated textures");
         let Some(animator) = &mut self.animator else {
             return;
@@ -896,6 +913,9 @@ impl WorldRenderer {
         let mips = &mut self.tile_mips;
         let filter = self.atlas.mips;
         animator.advance(seconds, all, |update| {
+            if let Some(at) = update.icon {
+                icon(at, update.size, update.rgba);
+            }
             write_tile(
                 queue,
                 texture,
@@ -1094,7 +1114,12 @@ impl WorldRenderer {
             fullbright: self.fullbright,
             sky_rg: self.sky_rg,
             sky_b: self.sky_b,
+            boss_darkness: self.boss_darkness,
         }
+    }
+
+    pub fn set_boss_darkness(&mut self, darkness: f32) {
+        self.boss_darkness = darkness;
     }
 
     /// Negative for the night vision of 1.8.9, which also dims light that is already at its brightest.
@@ -1842,6 +1867,29 @@ impl WorldRenderer {
     pub fn draw_translucent(&self, pass: &mut wgpu::RenderPass<'_>) {
         profiling::scope!("world draw translucent");
         self.draw_kinds(pass, TRANSLUCENT..TRANSLUCENT + 1, false);
+    }
+
+    /// Pushed and falling blocks from now on.
+    pub fn set_moving(&mut self, blocks: &[MovingBlock<'_>]) {
+        let quads = blocks.iter().map(|b| b.mesh.quad_count() as u32).max();
+        self.grow_indices(quads.unwrap_or(0));
+        let shared = Shared {
+            origins: &self.origin_buffer,
+            first_slot: MAX_SECTION_SLOTS as u32,
+            palettes: &self.palette_buffer,
+            first_tint: PALETTE_ENTRIES,
+        };
+        self.moving
+            .upload(&self.device, &self.queue, &shared, blocks);
+    }
+
+    pub fn draw_moving(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if self.moving.is_empty() {
+            return;
+        }
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+        self.moving.draw(pass);
     }
 
     fn draw_kinds(

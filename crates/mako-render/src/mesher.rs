@@ -370,6 +370,10 @@ fn load_pots(out: &mut Vec<(u16, u8)>, world: &World, pos: SectionPos) {
 
 pub fn snapshot_section(world: &World, pos: SectionPos) -> Option<SectionSnapshot> {
     world.section(pos).filter(|s| !s.is_empty())?;
+    Some(snapshot(world, pos))
+}
+
+fn snapshot(world: &World, pos: SectionPos) -> SectionSnapshot {
     let around = std::array::from_fn(|slot| {
         let slot = slot as i32;
         world
@@ -385,14 +389,14 @@ pub fn snapshot_section(world: &World, pos: SectionPos) -> Option<SectionSnapsho
     let mut pots = Vec::new();
     load_pots(&mut pots, world, pos);
     let shaded = shaded_border(world, pos, &around);
-    Some(SectionSnapshot {
+    SectionSnapshot {
         pos,
         around,
         outside: world.default_sky_light() << 4,
         shaded,
         biomes,
         pots,
-    })
+    }
 }
 
 /// The border cells inside absent sections, lit like the real client lights them. `None` when
@@ -513,6 +517,16 @@ fn load_padded(
     }
 }
 
+/// How a single block is meshed that is not part of the terrain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Alone {
+    Pushed,
+    /// A piston head with a short arm.
+    ShortHead,
+    /// The client gives a whole face the brightness of its last corner and ignores the turns by position.
+    Falling,
+}
+
 pub struct Mesher {
     padded: Box<[BlockState; PAD_VOLUME]>,
     light: Box<[u8; PAD_VOLUME]>,
@@ -524,6 +538,7 @@ pub struct Mesher {
     settings: TerrainSettings,
     models: Option<&'static ModelSet>,
     pots: Vec<(u16, u8)>,
+    alone: Option<(usize, Alone)>,
 }
 
 impl Default for Mesher {
@@ -548,6 +563,7 @@ impl Mesher {
             tinter: Tinter::new(),
             models: None,
             pots: Vec::new(),
+            alone: None,
             settings,
         }
     }
@@ -573,7 +589,46 @@ impl Mesher {
         }
     }
 
+    /// All faces of `state` as if it was at `at`, in the light of that place.
+    pub fn mesh_alone(
+        &mut self,
+        world: &World,
+        at: [i32; 3],
+        state: BlockState,
+        look: Alone,
+    ) -> (SectionPos, SectionMesh) {
+        let size = SECTION_SIZE as i32;
+        let [x, y, z] = at.map(|v| v.div_euclid(size));
+        let pos = SectionPos { x, y, z };
+        self.load(&snapshot(world, pos));
+        let [x, y, z] = at.map(|v| v.rem_euclid(size) as usize);
+        let cell = pad_index(x, y, z);
+        self.padded[cell] = state;
+        self.alone = Some((cell, look));
+        self.build(pos);
+        self.alone = None;
+        // The client's order of faces: down before up, west before east. It shows through glass.
+        for slots in &mut self.lists {
+            slots.swap(0, 1);
+            slots.swap(4, 5);
+        }
+        let mut mesh = self.finish(Connectivity::OPEN);
+        if look == Alone::Falling {
+            for quad in mesh.vertices.as_chunks_mut::<4>().0 {
+                *quad = quad.map(|vertex| vertex.shaded_like(quad[3]));
+            }
+        }
+        (pos, mesh)
+    }
+
     pub fn mesh_snapshot(&mut self, snap: &SectionSnapshot) -> SectionMesh {
+        self.load(snap);
+        let connectivity = self.connectivity();
+        self.build(snap.pos);
+        self.finish(connectivity)
+    }
+
+    fn load(&mut self, snap: &SectionSnapshot) {
         load_padded(
             &mut self.padded,
             &mut self.light,
@@ -587,9 +642,6 @@ impl Mesher {
         for list in self.lists.iter_mut().flatten() {
             list.clear();
         }
-        let connectivity = self.connectivity();
-        self.build(snap.pos);
-        self.finish(connectivity)
     }
 
     fn connectivity(&mut self) -> Connectivity {
@@ -622,13 +674,16 @@ impl Mesher {
     fn build(&mut self, section: SectionPos) {
         let tables = self.tables;
         let flags = self.flags;
-        let settings = self.settings;
+        let mut settings = self.settings;
+        let alone = self.alone;
+        settings.alternate_blocks &= !matches!(alone, Some((_, Alone::Falling)));
         let cells = Cells {
             padded: &self.padded,
             light: &self.light,
             flags,
             fancy: settings.fancy,
             first_reads: FirstReads::default(),
+            uncovered: alone.is_some(),
         };
         let padded = cells.padded;
         let models = self.models.or_else(block_models::installed);
@@ -642,7 +697,7 @@ impl Mesher {
                 for x in 0..SECTION_SIZE {
                     let i = row + x;
                     let state = padded[i];
-                    if state.0 < 16 {
+                    if state.0 < 16 || alone.is_some_and(|(cell, _)| cell != i) {
                         continue;
                     }
                     let info = tables.state(state);
@@ -691,6 +746,11 @@ impl Mesher {
                             && !settings.alternate_blocks
                         {
                             set.model(state, 0)
+                        } else if let Some((_, Alone::ShortHead)) = alone {
+                            set.model(state, model_state::SHORT_HEAD)
+                        } else if alone.is_some() && set.kind(state) == Some(Dynamic::Stairs) {
+                            // The client fails to look at the stairs around and keeps the last shape it knows.
+                            set.model(state, model_state::STAIRS_OUTER_RIGHT)
                         } else {
                             set.resolve(state, world_pos, neighbour, || {
                                 pots.iter()

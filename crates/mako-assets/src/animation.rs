@@ -15,6 +15,8 @@ pub struct TileAnimation {
     pub frames: Vec<Vec<u8>>,
     pub sequence: Vec<(u32, u32)>,
     pub interpolate: bool,
+    /// Where the picture of the menus shows it too.
+    pub icon: Option<[u32; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,6 +132,7 @@ pub(crate) fn build(
         frames,
         sequence,
         interpolate: meta.interpolate,
+        icon: None,
     })
 }
 
@@ -139,6 +142,7 @@ pub struct TileUpdate<'a> {
     pub y: u32,
     pub size: u32,
     pub rgba: &'a [u8],
+    pub icon: Option<[u32; 2]>,
 }
 
 struct Playing {
@@ -233,6 +237,7 @@ impl Animator {
                     y: animation.y,
                     size: animation.size,
                     rgba: &self.scratch[..bytes],
+                    icon: animation.icon,
                 });
             } else if advanced {
                 update(TileUpdate {
@@ -240,6 +245,7 @@ impl Animator {
                     y: animation.y,
                     size: animation.size,
                     rgba: &animation.frames[frame as usize],
+                    icon: animation.icon,
                 });
             }
         }

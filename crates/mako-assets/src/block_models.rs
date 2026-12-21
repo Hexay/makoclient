@@ -35,6 +35,18 @@ impl Dir {
         self as usize
     }
 
+    /// Where the client has it in its own list: down, up, north, south, west, east.
+    pub const fn client_order(self) -> usize {
+        match self {
+            Dir::Down => 0,
+            Dir::Up => 1,
+            Dir::North => 2,
+            Dir::South => 3,
+            Dir::West => 4,
+            Dir::East => 5,
+        }
+    }
+
     fn parse(name: &str) -> Option<Dir> {
         Some(match name {
             "up" => Dir::Up,
@@ -138,6 +150,8 @@ pub struct BakedQuad {
     pub tilted: bool,
     /// 1.8.9 still turns a locked texture by the quarter turns of the face; `uvs` leaves them out.
     pub locked_turns: u8,
+    /// Counts up in the order that 1.8.9 draws them: by element, then [`Dir::client_order`] before turns.
+    pub order: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -650,6 +664,7 @@ fn bake_element(
         .and_then(Value::as_bool)
         .unwrap_or(true);
     let (turns_x, turns_y) = (quarter_turns(variant.x), quarter_turns(variant.y));
+    let first = out.len() * Dir::ALL.len();
     for (name, face) in faces {
         let Some(dir) = Dir::parse(name) else {
             continue;
@@ -767,6 +782,7 @@ fn bake_element(
                 .and_then(Value::as_i64)
                 .map_or(-1, |i| i as i32),
             cull,
+            order: first + dir.client_order(),
             shade,
             normal: Dir::nearest(normal),
             side: Dir::nearest(turn_y(turned_x, turns_y)),

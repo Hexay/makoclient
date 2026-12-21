@@ -3,11 +3,14 @@ use std::sync::Arc;
 use glam::Vec3;
 use mako_assets::{MinecraftDir, ResourcePack};
 use mako_audio::{Audio, Listener, MusicContext, Volumes};
+use mako_particles::noises::Noise;
 use mako_physics::{
     ClickSound, Cue, Player, TickEnd, TickStart, Walker, break_cue, hit_cue, place_cue,
 };
 use mako_world::World;
 
+use crate::animation::Animator;
+use crate::loops::Loops;
 use crate::net::NetSound;
 use crate::world_sounds;
 
@@ -46,6 +49,7 @@ pub struct Sounds {
     rng: Rng,
     start: TickStart,
     cues: Vec<Cue>,
+    loops: Loops,
 }
 
 impl Sounds {
@@ -70,6 +74,7 @@ impl Sounds {
             rng: Rng::new(seed),
             start: TickStart::default(),
             cues: Vec::new(),
+            loops: Loops::default(),
         }
     }
 
@@ -92,6 +97,7 @@ impl Sounds {
 
     pub fn reset(&mut self) {
         self.walker.reset();
+        self.loops.clear();
         self.stop_records();
     }
 
@@ -110,6 +116,10 @@ impl Sounds {
 
     pub fn named(&mut self, name: &str, at: [f64; 3], volume: f32, pitch: f32) {
         self.audio.play(name, Some(at), volume, pitch);
+    }
+
+    pub fn noise(&mut self, noise: Noise) {
+        self.named(noise.event, noise.at, noise.volume, noise.pitch);
     }
 
     pub fn chest(&mut self, at: [f64; 3], opened: bool) {
@@ -149,6 +159,7 @@ impl Sounds {
                 self.named("game.player.hurt", own, 1.0, pitch);
             }
             NetSound::GuardianCurse => self.audio.play("mob.guardian.curse", None, 1.0, 1.0),
+            NetSound::GuardianAttack { id } => self.loops.attack(*id),
             NetSound::ZombieRemedy { at } => {
                 let volume = 1.0 + self.rng.next_f32();
                 let pitch = 0.3 + self.rng.next_f32() * 0.7;
@@ -236,6 +247,21 @@ impl Sounds {
                 self.named("random.drink", own, 0.5, pitch);
             }
         }
+    }
+
+    /// Sounds of the entities around `ear`. `vehicle`: what the own player rides.
+    pub fn follow(
+        &mut self,
+        world: &World,
+        animator: &Animator,
+        vehicle: Option<i32>,
+        ear: [f64; 3],
+    ) {
+        self.loops.tick(&self.audio, world, animator, vehicle, ear);
+    }
+
+    pub fn hold(&self, held: bool) {
+        self.loops.hold(held);
     }
 
     pub fn begin_tick(&mut self, player: &Player) {

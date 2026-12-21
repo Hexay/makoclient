@@ -7,6 +7,7 @@ use crossbeam_queue::ArrayQueue;
 use crate::catalog::Catalog;
 use crate::category::{Category, Volumes};
 use crate::decode::{OggStream, Sample, decode};
+use crate::looped::Playing;
 use crate::mixer::{STREAM_QUEUE_FRAMES, Spatial, StreamBuffer, Voice, clamp_pitch};
 use crate::music::{MusicContext, Scheduler};
 
@@ -76,7 +77,7 @@ fn seeded_roll(seed: i64) -> f32 {
     (x >> 40) as f32 / (1u64 << 24) as f32
 }
 
-struct Playing {
+struct Tune {
     buffer: Arc<StreamBuffer>,
     stream: OggStream,
     context: MusicContext,
@@ -142,7 +143,7 @@ pub struct Core<F: SoundFiles> {
     failed: HashSet<String>,
     rng: Rng,
     scheduler: Scheduler,
-    music: Option<Playing>,
+    music: Option<Tune>,
     track: Option<Track>,
     records: Vec<Record>,
 }
@@ -206,6 +207,14 @@ impl<F: SoundFiles> Core<F> {
     }
 
     pub fn play(&mut self, request: &PlayRequest) {
+        self.start(request, None);
+    }
+
+    pub fn play_looped(&mut self, request: &PlayRequest, playing: Playing) {
+        self.start(request, Some(playing));
+    }
+
+    fn start(&mut self, request: &PlayRequest, playing: Option<Playing>) {
         let roll = match request.seed {
             Some(seed) => seeded_roll(seed),
             None => self.rng.next_f32(),
@@ -231,11 +240,14 @@ impl<F: SoundFiles> Core<F> {
         let volume = (requested.min(1.0) * picked.volume).clamp(0.0, 1.0);
         let pitch = clamp_pitch(request.pitch * picked.pitch);
         let spatial = request.at.map(|pos| match request.range {
-            Some(range) if range.is_finite() && range > 0.0 => Spatial { pos, range },
+            Some(range) if range > 0.0 => Spatial { pos, range },
             _ => Spatial::with_distance(pos, requested, picked.attenuation),
         });
-        let voice = Voice::sample(sample, self.out_rate, pitch, volume, category, spatial)
+        let mut voice = Voice::sample(sample, self.out_rate, pitch, volume, category, spatial)
             .named(&request.event);
+        if let Some(playing) = playing {
+            voice = voice.repeating(playing, [picked.volume, picked.pitch]);
+        }
         if self.commands.push(Command::Play(voice)).is_err() {
             log::debug!("sound queue is full");
         }
@@ -382,7 +394,7 @@ impl<F: SoundFiles> Core<F> {
         if self.commands.push(Command::Play(voice)).is_err() {
             return;
         }
-        self.music = Some(Playing {
+        self.music = Some(Tune {
             buffer,
             stream,
             context,
@@ -537,6 +549,30 @@ mod tests {
             seed: None,
             range: None,
         }
+    }
+
+    #[test]
+    fn a_looped_sound_outlasts_its_file_and_reports_what_cannot_play() {
+        use crate::looped::{Looped, Tone};
+        let (mut core, volumes, queue) = core();
+        let mut mixer = Mixer::new(48_000, volumes.clone());
+        let start = |core: &mut Core<Files>, event: &str| {
+            let tone = Tone {
+                at: None,
+                volume: 1.0,
+                pitch: 1.0,
+            };
+            let (looped, playing) = Looped::new(tone);
+            core.play_looped(&request(event, None, 1.0, 1.0), playing);
+            looped
+        };
+        let looped = start(&mut core, "t.mono");
+        drain(&queue, &mut mixer);
+        loudest(&mut mixer, 48_000 * 60);
+        assert!(loudest(&mut mixer, 4800) > 0.1 && !looped.ended());
+        assert!(start(&mut core, "t.missing").ended());
+        volumes.set(Category::Block, 0.0);
+        assert!(start(&mut core, "t.mono").ended());
     }
 
     fn loudest(mixer: &mut Mixer, frames: usize) -> f32 {

@@ -19,6 +19,8 @@ import net.minecraft.world.level.LevelInfo;
  */
 public final class MeshProbe {
 	private static final String OUT = System.getProperty("mako.mesh.out");
+	/** "objects" leaves out the chunks. */
+	private static final String ONLY = System.getProperty("mako.mesh.only", "");
 	private static final String WORLD = "mako-mesh-oracle";
 	private static final long SEED = 189L;
 	/** Reaches one chunk past what any view of PixelProbe shows. */
@@ -60,7 +62,10 @@ public final class MeshProbe {
 			case SETTLE:
 				settled = loaded(mc) ? settled + 1 : 0;
 				if (settled >= SETTLE_TICKS) {
-					record(mc);
+					if (!ONLY.equals("objects")) {
+						chunks(mc);
+					}
+					objects(mc);
 					phase = Phase.DONE;
 					mc.scheduleStop();
 				}
@@ -106,7 +111,26 @@ public final class MeshProbe {
 		return targets;
 	}
 
-	private static void record(MinecraftClient mc) {
+	private static void objects(MinecraftClient mc) {
+		try {
+			TileProbe.record(mc, new File(OUT + ".tiles.gz"));
+			MovingProbe.record(mc, new File(OUT + ".moving.gz"));
+			ExtraProbe.record(mc, new File(OUT + ".extra.gz"));
+			MotionProbe.record(mc, new File(OUT + ".motion.gz"));
+			CameraProbe.record(mc, new File(OUT + ".camera.gz"));
+			SkyProbe.record(mc, new File(OUT + ".skies.gz"));
+			SpawnProbe.record(mc, new File(OUT + ".spawns.gz"));
+			MobProbe.record(mc, new File(OUT + ".mobs.gz"));
+			ObjectProbe.record(mc, new File(OUT + ".objects.gz"));
+			PlayerProbe.record(mc, new File(OUT + ".players.gz"));
+			MenuProbe.record(mc, new File(OUT + ".menus.gz"));
+			ObjectProbe.recordAtlas(mc, new File(OUT + ".atlas.txt"));
+		} catch (IOException | ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	private static void chunks(MinecraftClient mc) {
 		List<MeshScenes.Target> terrain = terrain(mc);
 		List<MeshScenes.Target> scenes = MeshScenes.build(mc.world);
 		File target = new File(OUT);

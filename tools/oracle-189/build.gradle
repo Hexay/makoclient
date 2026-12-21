@@ -32,6 +32,7 @@ loom {
 				runDir "run-cinematic"
 			} else if (project.hasProperty("meshOut")) {
 				vmArg "-Dmako.mesh.out=${project.meshOut}"
+				vmArg "-Dmako.mesh.only=${project.findProperty('meshOnly') ?: ''}"
 				vmArg "-Xmx3G"
 				programArgs "--width", "854", "--height", "480"
 			} else if (project.hasProperty("particlePort")) {

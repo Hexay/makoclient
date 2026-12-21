@@ -20,6 +20,11 @@ fn every_sound_of_the_players_install_decodes() {
     ] {
         assert!(catalog.event(name).is_some(), "missing event {name}");
     }
+    for looped in ["mob.guardian.attack", "minecart.base", "minecart.inside"] {
+        let picked = catalog.pick(looped, 0.0).unwrap();
+        assert!(!picked.stream, "{looped} cannot repeat as a stream");
+        files.insert(picked.file);
+    }
     for roll in 0..32 {
         for event in ["dig.grass", "step.stone", "random.eat", "music.game"] {
             let picked = catalog.pick(event, roll as f32 / 32.0).unwrap();

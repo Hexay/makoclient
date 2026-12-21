@@ -181,9 +181,27 @@ fn liquid_inset(face: u32) -> vec3<f32> {
 
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
-    let w0 = in.packed.x;
-    let w1 = in.packed.y;
-    let w2 = in.packed.z;
+    return placed(in.packed, in.section, vec3<f32>(0.0));
+}
+
+struct MovingInput {
+    @location(0) packed: vec3<u32>,
+    @location(1) section: u32,
+    @location(2) shift: vec3<f32>,
+};
+
+// Like entities, moving blocks keep fainter texels than terrain, use mip levels and show their back faces.
+@vertex
+fn vs_moving(in: MovingInput) -> VertexOutput {
+    var out = placed(in.packed, in.section, in.shift);
+    out.cutout = vec4<f32>(0.0, 0.1, 0.0, out.cutout.w);
+    return out;
+}
+
+fn placed(packed: vec3<u32>, section_slot: u32, shift: vec3<f32>) -> VertexOutput {
+    let w0 = packed.x;
+    let w1 = packed.y;
+    let w2 = packed.z;
     let face = (w0 >> 29u) & 7u;
     let sky = f32(w2 & 0xFFu) * (1.0 / 16.0);
     let block = f32((w2 >> 8u) & 0xFFu) * (1.0 / 16.0);
@@ -252,8 +270,8 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     let r1 = statics.tiles[overlay_tile];
 
     var out: VertexOutput;
-    let section = origins[in.section];
-    let world = vec3<f32>(section.xyz - frame.origin.xyz) + local;
+    let section = origins[section_slot];
+    let world = vec3<f32>(section.xyz - frame.origin.xyz) + local + shift;
     out.clip = frame.view_proj * vec4<f32>(world, 1.0);
     out.rel = world - frame.eye.xyz;
     out.uv0 = mix(r0.xy, r0.zw, cuv);
@@ -312,6 +330,15 @@ fn fs_opaque(in: VertexOutput) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_cutout(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return vec4<f32>(cut_out(in, front).rgb, 1.0);
+}
+
+@fragment
+fn fs_moving(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return cut_out(in, front);
+}
+
+fn cut_out(in: VertexOutput, front: bool) -> vec4<f32> {
     if !front && in.cutout.x > 0.5 {
         discard;
     }
@@ -321,7 +348,7 @@ fn fs_cutout(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(
     if c.a < in.cutout.y {
         discard;
     }
-    return vec4<f32>(apply_fog(c.rgb, in.rel), 1.0);
+    return vec4<f32>(apply_fog(c.rgb, in.rel), c.a);
 }
 
 @fragment

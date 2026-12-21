@@ -11,8 +11,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Method;
-import java.nio.ByteBuffer;
-import java.nio.FloatBuffer;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.GZIPOutputStream;
@@ -33,7 +31,6 @@ import net.minecraft.util.crash.CrashReport;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.dimension.Dimension;
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
 /**
@@ -45,7 +42,6 @@ final class PixelProbe implements Closeable {
 	private static final int VIEW_CHUNKS = 4;
 	private static final int QUIET_PASSES = 20;
 	private static final long LIMIT_NANOS = 60_000_000_000L;
-	private static final int FOG_DISTANCE_MODE = 0x855A;
 	private static final float EYE = 1.62F;
 	private static final long NOON = 6000L;
 
@@ -53,6 +49,7 @@ final class PixelProbe implements Closeable {
 	private final GameRenderer renderer;
 	private final WorldRenderer world;
 	private final DataOutputStream out;
+	private final ViewWriter writer;
 	private int frame = 1 << 20;
 
 	private PixelProbe(MinecraftClient mc, File file) throws IOException {
@@ -61,6 +58,7 @@ final class PixelProbe implements Closeable {
 		world = mc.worldRenderer;
 		out = new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(new FileOutputStream(file), 1 << 16), 1 << 16));
 		out.writeBytes("MKPIXL01");
+		writer = new ViewWriter(mc, out);
 	}
 
 	@Override
@@ -119,10 +117,10 @@ final class PixelProbe implements Closeable {
 			mc.player.addStatusEffect(new StatusEffectInstance(StatusEffect.NIGHTVISION.id, nightVision));
 			strength = (Float) method(GameRenderer.class, "getNightVisionStrength", LivingEntity.class, float.class).invoke(renderer, mc.player, 1.0F);
 		}
-		updateLightmap(time, flicker);
+		writer.updateLightmap(time, flicker);
 		out.writeByte(1);
 		out.writeInt(dimension);
-		light(flicker);
+		writer.light(flicker);
 		out.writeFloat(strength);
 		clearEffects();
 	}
@@ -130,24 +128,6 @@ final class PixelProbe implements Closeable {
 	/** LivingEntity.clearStatusEffects does nothing in a client world. */
 	private void clearEffects() throws ReflectiveOperationException {
 		((Map<?, ?>) field(LivingEntity.class, "statusEffects").get(mc.player)).clear();
-	}
-
-	/** Writes the inputs of the light texture and its 256 finished colours. */
-	private void light(float flicker) throws IOException, ReflectiveOperationException {
-		out.writeFloat(mc.world.method_3649(1.0F));
-		out.writeFloat(mc.options.gamma);
-		out.writeFloat(mc.world.dimension.getLightLevelToBrightness()[0]);
-		out.writeFloat(flicker);
-		for (int color : (int[]) field(GameRenderer.class, "lightmapTexturePixels").get(renderer)) {
-			out.writeInt(color);
-		}
-	}
-
-	private void updateLightmap(long time, float flicker) throws ReflectiveOperationException {
-		mc.world.setTimeOfDay(time);
-		field(GameRenderer.class, "lightmapFlicker").setFloat(renderer, flicker);
-		field(GameRenderer.class, "lightmapDirty").setBoolean(renderer, true);
-		method(GameRenderer.class, "updateLightmap", float.class).invoke(renderer, 1.0F);
 	}
 
 	private void views(List<MeshScenes.Target> scenes) throws IOException, ReflectiveOperationException {
@@ -190,7 +170,7 @@ final class PixelProbe implements Closeable {
 		mc.player.prevTickX = mc.player.x;
 		mc.player.prevTickY = mc.player.y;
 		mc.player.prevTickZ = mc.player.z;
-		updateLightmap(time, 0.0F);
+		writer.updateLightmap(time, 0.0F);
 		world.reload();
 		mc.getFramebuffer().bind(true);
 		long until = System.nanoTime() + LIMIT_NANOS;
@@ -208,10 +188,7 @@ final class PixelProbe implements Closeable {
 		}
 		out.writeByte(1);
 		out.writeUTF(name);
-		camera();
-		fog();
-		light(0.0F);
-		pixels();
+		writer.view();
 	}
 
 	/** The terrain part of GameRenderer.renderWorld, in its order and with its state changes. */
@@ -250,43 +227,5 @@ final class PixelProbe implements Closeable {
 		world.renderLayer(RenderLayer.TRANSLUCENT, 1.0, 2, mc.player);
 		GlStateManager.depthMask(true);
 		GlStateManager.disableBlend();
-	}
-
-	private void camera() throws IOException {
-		FloatBuffer matrix = BufferUtils.createFloatBuffer(16);
-		for (int name : new int[] {GL11.GL_PROJECTION_MATRIX, GL11.GL_MODELVIEW_MATRIX}) {
-			GL11.glGetFloat(name, matrix);
-			for (int i = 0; i < 16; i++) {
-				out.writeFloat(matrix.get(i));
-			}
-		}
-		out.writeDouble(mc.player.x);
-		out.writeDouble(mc.player.y);
-		out.writeDouble(mc.player.z);
-	}
-
-	private void fog() throws IOException {
-		out.writeInt(GL11.glGetInteger(GL11.GL_FOG_MODE));
-		out.writeInt(org.lwjgl.opengl.GLContext.getCapabilities().GL_NV_fog_distance ? GL11.glGetInteger(FOG_DISTANCE_MODE) : 0);
-		out.writeFloat(GL11.glGetFloat(GL11.GL_FOG_START));
-		out.writeFloat(GL11.glGetFloat(GL11.GL_FOG_END));
-		out.writeFloat(GL11.glGetFloat(GL11.GL_FOG_DENSITY));
-		FloatBuffer color = BufferUtils.createFloatBuffer(16);
-		GL11.glGetFloat(GL11.GL_FOG_COLOR, color);
-		for (int i = 0; i < 3; i++) {
-			out.writeFloat(color.get(i));
-		}
-	}
-
-	/** RGB rows, bottom row first. */
-	private void pixels() throws IOException {
-		ByteBuffer pixels = BufferUtils.createByteBuffer(mc.width * mc.height * 3);
-		GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
-		GL11.glReadPixels(0, 0, mc.width, mc.height, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, pixels);
-		byte[] bytes = new byte[pixels.capacity()];
-		pixels.get(bytes);
-		out.writeInt(mc.width);
-		out.writeInt(mc.height);
-		out.write(bytes);
 	}
 }

@@ -3,12 +3,14 @@
 mod animation;
 mod atlas;
 mod block_models;
+mod client_atlas;
 mod font_glyphs;
 mod install;
 mod items;
 mod lang;
 mod mobs;
 mod pack;
+mod paint_order;
 mod skin;
 mod store;
 mod tile_items;
@@ -36,8 +38,8 @@ pub use font_glyphs::{
 };
 pub use install::{ASSET_INDEX, GAME_VERSION, MISSING_FILES_EXIT_CODE};
 pub use items::{
-    GuiQuad, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, ICON, ItemDisplay, ItemModel, ItemModels,
-    Layer, SpecialItem, TINT_NONE, frame_key,
+    Builtin, FRAME_MODEL, GuiQuad, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, ICON, ItemDisplay,
+    ItemModel, ItemModels, Layer, MAP_FRAME_MODEL, SpecialItem, TINT_NONE, frame_key,
 };
 pub use lang::{LanguageInfo, languages, read_language, read_language_json};
 pub use mobs::{
@@ -46,8 +48,8 @@ pub use mobs::{
 };
 pub use pack::ResourcePack;
 pub use skin::{
-    CAPE_HEIGHT, CAPE_WIDTH, LEGACY_SKIN_HEIGHT, MAX_TEXTURE_BYTES, convert_skin, player_cape,
-    player_skin,
+    CAPE_HEIGHT, CAPE_WIDTH, LEGACY_SKIN_HEIGHT, MAX_TEXTURE_BYTES, convert_skin, convert_skin_189,
+    player_cape, player_skin, player_skin_189,
 };
 pub use store::AssetStore;
 pub use tile_items::{BANNER_TEXTURE_AT, SIGN_TEXTURE_AT, SKULL_TEXTURE_AT};
@@ -942,6 +944,7 @@ impl VersionJar {
 }
 
 pub const SUN_TEXTURE: &str = "assets/minecraft/textures/environment/sun.png";
+pub const END_SKY_TEXTURE: &str = "assets/minecraft/textures/environment/end_sky.png";
 pub const MOON_PHASES_TEXTURE: &str = "assets/minecraft/textures/environment/moon_phases.png";
 pub const RAIN_TEXTURE: &str = "assets/minecraft/textures/environment/rain.png";
 pub const SNOW_TEXTURE: &str = "assets/minecraft/textures/environment/snow.png";
@@ -952,6 +955,10 @@ impl VersionJar {
         let sun = decode_png(&self.read(SUN_TEXTURE)?)?;
         let moon = decode_png(&self.read(MOON_PHASES_TEXTURE)?)?;
         Ok((sun, moon))
+    }
+
+    pub fn end_sky_texture(&mut self) -> Result<Image> {
+        decode_png(&self.read(END_SKY_TEXTURE)?)
     }
 
     pub fn weather_textures(&mut self) -> Result<(Image, Image)> {

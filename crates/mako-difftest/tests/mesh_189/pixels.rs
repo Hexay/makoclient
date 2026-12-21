@@ -9,7 +9,7 @@ use glam::{DVec3, Mat4};
 use mako_render::daylight::Lighting;
 
 use crate::Result;
-use crate::recording::Input;
+use crate::input::Input;
 
 const MAGIC: &[u8; 8] = b"MKPIXL01";
 const GL_LINEAR: i32 = 0x2601;
@@ -64,6 +64,7 @@ fn light(input: &mut Input) -> Result<Light> {
             fullbright: 0.0,
             sky_rg: 0.0,
             sky_b: 0.0,
+            boss_darkness: 0.0,
         },
         label: String::new(),
         texture,
@@ -95,10 +96,15 @@ fn matrix(input: &mut Input) -> Result<Mat4> {
     Ok(Mat4::from_cols_array(&cells))
 }
 
-fn view(input: &mut Input) -> Result<View> {
-    let name = input.text()?;
+/// The projection, the view and the place of the feet.
+pub fn camera(input: &mut Input) -> Result<(Mat4, Mat4, DVec3)> {
     let (projection, model_view) = (matrix(input)?, matrix(input)?);
     let feet = DVec3::new(input.f64()?, input.f64()?, input.f64()?);
+    Ok((projection, model_view, feet))
+}
+
+pub fn view(input: &mut Input, name: String) -> Result<View> {
+    let (projection, model_view, feet) = camera(input)?;
     let mode = input.i32()?;
     let _distance_mode = input.i32()?;
     let (start, end, density) = (input.f32()?, input.f32()?, input.f32()?);
@@ -140,7 +146,8 @@ pub fn read(path: &Path) -> Result<Pixels> {
     let lights = lights(&mut input)?;
     let mut views = Vec::new();
     while input.flag()? {
-        views.push(view(&mut input)?);
+        let name = input.text()?;
+        views.push(view(&mut input, name)?);
     }
     Ok(Pixels { lights, views })
 }
