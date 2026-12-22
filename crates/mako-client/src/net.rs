@@ -137,7 +137,6 @@ const STATUS_SQUID_STROKE: i8 = 19;
 const STATUS_RABBIT_HOP: i8 = 1;
 const STATUS_GOLEM_ROSE: i8 = 11;
 const STATUS_ZOMBIE_CURE: i8 = 16;
-const STATUS_GUARDIAN_ATTACK: i8 = 21;
 const STATUS_REDUCED_DEBUG_ON: i8 = 22;
 const STATUS_REDUCED_DEBUG_OFF: i8 = 23;
 const EFFECT_BLOCK_BREAK: i32 = 2001;
@@ -274,9 +273,6 @@ pub enum NetSound {
     },
     HitDing,
     GuardianCurse,
-    GuardianAttack {
-        id: i32,
-    },
     ZombieRemedy {
         at: [f64; 3],
     },
@@ -926,9 +922,6 @@ impl NetSession {
                     changes
                         .particles
                         .push(ParticleEvent::Status { entity: id, status });
-                }
-                if status == STATUS_GUARDIAN_ATTACK {
-                    changes.sounds.push(NetSound::GuardianAttack { id });
                 }
                 if status == STATUS_WOLF_SHAKE {
                     changes.entity_events.push((id, EntityEvent::Shake));

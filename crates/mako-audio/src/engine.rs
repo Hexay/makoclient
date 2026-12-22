@@ -10,7 +10,6 @@ use crossbeam_queue::ArrayQueue;
 use crate::catalog::Catalog;
 use crate::category::{Category, Volumes};
 use crate::core::{Command, Core, PlayRequest, SoundFiles};
-use crate::looped::{Looped, Playing, Tone};
 use crate::mixer::{Listener, MAX_VOICES, Mixer};
 use crate::music::MusicContext;
 
@@ -20,7 +19,6 @@ const SCRATCH_VALUES: usize = 16_384;
 
 enum Request {
     Play(PlayRequest),
-    PlayLooped(PlayRequest, Playing),
     Music(Option<MusicContext>),
     PlayTrack(String),
     StopTrack,
@@ -155,22 +153,6 @@ impl Audio {
             seed: None,
             range: None,
         }));
-    }
-
-    /// Repeats a sound until the result is dropped. `fades`: whether it gets quieter with distance.
-    pub fn play_looped(&self, event: &str, tone: Tone, fades: bool) -> Looped {
-        let (looped, playing) = Looped::new(tone);
-        let request = PlayRequest {
-            event: event.to_string(),
-            at: tone.at,
-            volume: tone.volume,
-            pitch: tone.pitch,
-            category: None,
-            seed: None,
-            range: (!fades).then_some(f32::INFINITY),
-        };
-        self.send(Request::PlayLooped(request, playing));
-        looped
     }
 
     pub fn play_request(&self, request: PlayRequest) {
@@ -328,7 +310,6 @@ fn worker<F: SoundFiles>(
     loop {
         match requests.recv_timeout(WORKER_TICK) {
             Ok(Request::Play(request)) => core.play(&request),
-            Ok(Request::PlayLooped(request, playing)) => core.play_looped(&request, playing),
             Ok(Request::Music(context)) => {
                 core.set_music(context, started.elapsed().as_secs_f64());
             }

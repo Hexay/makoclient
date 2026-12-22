@@ -63,7 +63,6 @@ mod launcher_link;
 mod launcher_look;
 mod local_windows;
 mod lod_source;
-mod loops;
 mod map_view;
 mod menu;
 mod mod_menu;

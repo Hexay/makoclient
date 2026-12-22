@@ -41,7 +41,7 @@ Each is built with several smooth lighting and graphics settings.
 Not covered:
 
 - how particles look and move once they exist (`particles_189.rs` compares part of that)
-- sounds that follow an entity (guardian beam, minecarts), copied by reading the client's code
+- sounds that follow an entity (guardian beam, minecarts), which we do not play yet
 - compasses in menus, and moving blocks there beyond their first picture
 
 The pose checks set each pose themselves. The movement check covers how our client gets from one to the next.

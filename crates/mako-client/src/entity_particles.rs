@@ -22,7 +22,7 @@ pub(crate) const WOLF: u8 = 95;
 const IRON_GOLEM: u8 = 99;
 const BOAT: u8 = 1;
 const EYE_OF_ENDER: u8 = 72;
-pub const MINECART: u8 = 10;
+const MINECART: u8 = 10;
 const FURNACE_CART: i32 = 2;
 const TNT_CART: i32 = 3;
 
@@ -30,7 +30,7 @@ const SILENT: usize = 4;
 pub(crate) const FLAGS: usize = 16;
 const GUARDIAN_SWIMS: i32 = 2;
 const GUARDIAN_ELDER: i32 = 4;
-pub const GUARDIAN_TARGET: usize = 17;
+const GUARDIAN_TARGET: usize = 17;
 const WITHER_CHARGE: usize = 20;
 const WITHER_ARMOURED_BELOW: f32 = 150.0;
 const DRAGON_BURSTS: std::ops::RangeInclusive<i32> = 180..=200;

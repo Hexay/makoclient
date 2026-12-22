@@ -4159,7 +4159,6 @@ impl App {
                         );
                     }
                     sounds.end_tick(player, world);
-                    sounds.follow(world, animator, vehicle, [player.x, player.y, player.z]);
                     let carried = world.inventory.held().map(|stack| Carried {
                         slot: world.inventory.selected(),
                         worn: Worn::from_stack(stack),
@@ -4651,7 +4650,6 @@ impl App {
     }
 
     fn update_audio(&mut self) {
-        self.sounds.hold(self.world_paused());
         let yaw = (std::f32::consts::PI - self.camera.yaw).to_degrees();
         self.sounds.set_listener(self.camera.position, yaw);
         let context = Some(music_context(
