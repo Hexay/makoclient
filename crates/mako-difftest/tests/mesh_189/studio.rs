@@ -83,8 +83,14 @@ impl Studio {
         } = &mut self.stage;
         uniforms.set_origin(shot.origin);
         self.renderer.set_fog(queue, &shot.fog);
-        self.renderer
-            .prepare(device, uniforms, &mut self.arena, &shot.view_proj, &mesh);
+        self.renderer.prepare(
+            device,
+            queue,
+            uniforms,
+            &mut self.arena,
+            &shot.view_proj,
+            &mesh,
+        );
         uniforms.flush(queue);
         self.arena.flush(device, queue);
         self.stage.picture(view, |pass| self.renderer.draw(pass))

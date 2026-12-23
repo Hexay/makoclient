@@ -121,9 +121,14 @@ fn glint_rotate(p: vec2<f32>, degrees: f32) -> vec2<f32> {
     return vec2<f32>(c * p.x - s * p.y, s * p.x + c * p.y);
 }
 
+// The picture filtered and repeating, which the sheet's sampler does not do.
 fn glint_layer(p: vec2<f32>, tint: vec3<f32>) -> vec3<f32> {
-    let pixel = GLINT_ORIGIN + fract(p) * 64.0;
-    let c = textureSample(sheet, sheet_sampler, pixel / SHEET_SIZE).rgb * tint;
+    let at = fract(p) * 64.0 - 0.5;
+    let low = floor(at);
+    let part = at - low;
+    let upper = mix(glint_texel(low), glint_texel(low + vec2<f32>(1.0, 0.0)), part.x);
+    let lower = mix(glint_texel(low + vec2<f32>(0.0, 1.0)), glint_texel(low + 1.0), part.x);
+    let c = mix(upper, lower, part.y) * tint;
     return c * c;
 }
 

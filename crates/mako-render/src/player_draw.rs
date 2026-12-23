@@ -73,7 +73,7 @@ impl EntityMesh {
             // Armour sits on wide arms, whatever the skin.
             let wide = player.pose.skeleton(SkinModel::Classic);
             self.armour_set(
-                &player.armour,
+                &self.armour_beside_worn(player.armour, crown.is_some()),
                 |b| body * wide.joint(b.part).matrix(),
                 light,
                 (armour_hurt, player.pose.age),

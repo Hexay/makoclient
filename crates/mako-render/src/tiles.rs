@@ -3,6 +3,7 @@ use glam::{IVec3, Mat4};
 use mako_assets::{Image, SheetRect, TILE_SHEET_HEIGHT, TILE_SHEET_WIDTH};
 
 use crate::daylight::FogUniform;
+use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot};
 use crate::queue_gate::GatedQueue;
 use crate::tile_glow::{GlowMesh, SEGMENT_PART};
@@ -72,12 +73,16 @@ impl Stream {
     }
 }
 
+struct Pipelines {
+    opaque: wgpu::RenderPipeline,
+    beam: wgpu::RenderPipeline,
+    haze: wgpu::RenderPipeline,
+    sky: wgpu::RenderPipeline,
+    stars: wgpu::RenderPipeline,
+}
+
 pub struct TileRenderer {
-    opaque_pipeline: wgpu::RenderPipeline,
-    beam_pipeline: wgpu::RenderPipeline,
-    haze_pipeline: wgpu::RenderPipeline,
-    sky_pipeline: wgpu::RenderPipeline,
-    stars_pipeline: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
     bind_group: wgpu::BindGroup,
     sheet: wgpu::Texture,
     fog: wgpu::Buffer,
@@ -186,83 +191,91 @@ impl TileRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("tiles.wgsl"));
-        let make = |label, vertex, fragment, blend, depth_write, cull_mode| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some(vertex),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_SIZE,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2
-                        ],
-                    })],
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(depth_write),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("tiles.wgsl"));
+                let make = |label, vertex, fragment, blend, depth_write, cull_mode| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some(vertex),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: VERTEX_SIZE,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![
+                                    0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2
+                                ],
+                            })],
+                        },
+                        primitive: wgpu::PrimitiveState {
+                            cull_mode,
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: depth_format,
+                            depth_write_enabled: Some(depth_write),
+                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                            stencil: Default::default(),
+                            bias: Default::default(),
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some(fragment),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend,
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                let opaque = make("tile entities", "vs_main", "fs_main", None, true, None);
+                let beam = make("beacon beams", "vs_glow", "fs_beam", None, true, None);
+                let haze = make(
+                    "haze of beacon beams",
+                    "vs_glow",
+                    "fs_beam",
+                    Some(wgpu::BlendState::ALPHA_BLENDING),
+                    false,
+                    None,
+                );
+                let sum = wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                };
+                let back = Some(wgpu::Face::Back);
+                let sky = make("end portals", "vs_glow", "fs_portal_sky", None, true, back);
+                let stars = make(
+                    "stars of end portals",
+                    "vs_glow",
+                    "fs_portal_stars",
+                    Some(wgpu::BlendState {
+                        color: sum,
+                        alpha: sum,
+                    }),
+                    true,
+                    back,
+                );
+                Pipelines {
+                    opaque,
+                    beam,
+                    haze,
+                    sky,
+                    stars,
+                }
             })
         };
-        let opaque_pipeline = make("tile entities", "vs_main", "fs_main", None, true, None);
-        let beam_pipeline = make("beacon beams", "vs_glow", "fs_beam", None, true, None);
-        let haze_pipeline = make(
-            "haze of beacon beams",
-            "vs_glow",
-            "fs_beam",
-            Some(wgpu::BlendState::ALPHA_BLENDING),
-            false,
-            None,
-        );
-        let sum = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
-        };
-        let back = Some(wgpu::Face::Back);
-        let sky_pipeline = make("end portals", "vs_glow", "fs_portal_sky", None, true, back);
-        let stars_pipeline = make(
-            "stars of end portals",
-            "vs_glow",
-            "fs_portal_stars",
-            Some(wgpu::BlendState {
-                color: sum,
-                alpha: sum,
-            }),
-            true,
-            back,
-        );
         Self {
-            opaque_pipeline,
-            beam_pipeline,
-            haze_pipeline,
-            sky_pipeline,
-            stars_pipeline,
+            pipelines,
             bind_group,
             sheet,
             fog,
@@ -408,9 +421,9 @@ impl TileRenderer {
         }
         pass.set_bind_group(0, &self.bind_group, &[]);
         for (pipeline, streams) in [
-            (&self.opaque_pipeline, &[&self.statics, &self.dynamics][..]),
-            (&self.sky_pipeline, &[&self.portal_sky]),
-            (&self.stars_pipeline, &[&self.portal_stars]),
+            (&self.pipelines.opaque, &[&self.statics, &self.dynamics][..]),
+            (&self.pipelines.sky, &[&self.portal_sky]),
+            (&self.pipelines.stars, &[&self.portal_stars]),
         ] {
             pass.set_pipeline(pipeline);
             for stream in streams {
@@ -427,9 +440,9 @@ impl TileRenderer {
         };
         pass.set_vertex_buffer(0, buffer.slice(..));
         for start in (0..self.beams.count).step_by(2 * SEGMENT_PART as usize) {
-            pass.set_pipeline(&self.beam_pipeline);
+            pass.set_pipeline(&self.pipelines.beam);
             pass.draw(start..start + SEGMENT_PART, 0..1);
-            pass.set_pipeline(&self.haze_pipeline);
+            pass.set_pipeline(&self.pipelines.haze);
             pass.draw(start + SEGMENT_PART..start + 2 * SEGMENT_PART, 0..1);
         }
     }

@@ -6,6 +6,7 @@ mod block_flags;
 pub mod block_models;
 mod block_variants;
 mod blur;
+mod book_anim;
 pub mod book_model;
 pub mod boss_darkness;
 pub mod boxes;
@@ -16,11 +17,13 @@ mod classic_clouds;
 mod classic_environment;
 mod classic_sky;
 pub mod clouds;
+pub mod cosmetic_animation;
 pub mod cosmetic_model;
 pub mod crack;
 mod cull;
 pub mod custom_sky;
 pub mod daylight;
+mod deferred;
 pub mod entities;
 mod face_culling;
 mod face_light;
@@ -47,6 +50,7 @@ pub mod mesh_queue;
 pub mod mesher;
 mod mob_animate;
 mod mob_animate_beasts;
+mod mob_crowd;
 pub mod mob_dragon;
 mod mob_draw;
 mod mob_gear;
@@ -83,6 +87,7 @@ mod sign_text;
 pub mod skin_mesh;
 pub mod sky;
 mod stand_draw;
+mod stars;
 mod stuck_arrows;
 pub mod tile_glow;
 pub mod tile_mesh;
@@ -99,10 +104,12 @@ pub mod world_renderer;
 
 pub use atlas::checker_atlas;
 pub use blur::BlurLook;
-pub use book_model::BookPose;
+pub use book_anim::BookAnim;
+pub use book_model::{BookPose, ScreenBookFace, gui_book_faces};
 pub use boxes::Boxes;
 pub use camera::{Camera, MoveInput, world_far};
 pub use clouds::{CloudSettings, Weather};
+pub use cosmetic_animation::Animation;
 pub use cosmetic_model::{Attach, CosmeticModel, ModelError};
 pub use daylight::{DayClock, Dimension, Lighting, SkyState, TorchFlicker, WeatherView};
 pub use entities::{
@@ -114,8 +121,9 @@ pub use entities::{
 };
 pub use frustum::{Frustum, OriginFrustum};
 pub use gpu::{
-    OpenedGpu, Presented, RenderError, RenderTimings, Renderer, Screenshot, backend_candidates,
-    backend_candidates_preferring, gpu_timing_requested, instance_flags, request_gpu_timing,
+    EarlyGpu, OpenedGpu, Presented, RenderError, RenderTimings, Renderer, Screenshot,
+    backend_candidates, backend_candidates_preferring, gpu_timing_requested, instance_flags,
+    request_gpu_timing,
 };
 pub use gpu_timing::{GpuFrame, GpuTimings, PASSES, SECTIONS, SectionTiming, TimingMode};
 pub use lod::LodStats;
@@ -127,6 +135,7 @@ pub use mesh_queue::MeshQueue;
 pub use mesher::{
     Mesher, SectionMesh, TerrainSettings, mesh_sections, mesh_sections_with, sections_affected_by,
 };
+pub use mob_crowd::{MobBeam, MobCrowd, MobDraw};
 pub use mob_model::{MobInstance, MobKind, MobLook, mob_kind};
 pub use objects::{CartTilt, PAINTING_ART, facing, painting_center, wobble_degrees, xp_icon};
 pub use occlusion::Connectivity;

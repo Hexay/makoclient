@@ -275,11 +275,16 @@ mod tests {
             on_ground: false,
             data: 0,
             passengers: Vec::new(),
+            leash_holder: None,
             attributes: FxHashMap::default(),
             effects: FxHashMap::default(),
             metadata: entries.into_iter().collect(),
             equipment: FxHashMap::default(),
             teleports: 0,
+            places: 0,
+            seatings: 0,
+            moves: 0,
+            motions: 0,
         }
     }
 

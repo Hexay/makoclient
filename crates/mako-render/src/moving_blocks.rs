@@ -42,20 +42,19 @@ pub struct Shared<'a> {
 }
 
 pub struct MovingRenderer {
-    pipeline: wgpu::RenderPipeline,
     vertices: Option<wgpu::Buffer>,
     instances: wgpu::Buffer,
     draws: Vec<Draw>,
 }
 
 impl MovingRenderer {
-    pub fn new(
+    pub fn pipeline(
         device: &wgpu::Device,
         shader: &wgpu::ShaderModule,
         layout: &wgpu::PipelineLayout,
         (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
-    ) -> Self {
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("moving blocks"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -96,9 +95,11 @@ impl MovingRenderer {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        })
+    }
+
+    pub fn new(device: &wgpu::Device) -> Self {
         Self {
-            pipeline,
             vertices: None,
             instances: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("moving block places"),
@@ -167,13 +168,13 @@ impl MovingRenderer {
     }
 
     /// Expects the bind group and the quad indices of the terrain.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline) {
         let Some(vertices) = self.vertices.as_ref().filter(|_| !self.draws.is_empty()) else {
             return;
         };
         pass.set_vertex_buffer(0, vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(pipeline);
         for (number, draw) in (0..).zip(&self.draws) {
             let indices = 0..draw.count / 4 * 6;
             pass.draw_indexed(indices, draw.first as i32, number..number + 1);

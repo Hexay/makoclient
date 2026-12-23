@@ -166,6 +166,16 @@ fn clamped_turn(from: f32, to: f32, most: f32) -> f32 {
     from - wrap_degrees(from - to).clamp(-most, most)
 }
 
+/// A mob or player without health dies on the client even when no death event was seen, for
+/// example when it was already dead as it came into view. The dragon has its own, longer death.
+fn out_of_health(entity: &Entity) -> bool {
+    match entity.kind {
+        EntityKind::Mob { kind } if kind == DRAGON => false,
+        EntityKind::Mob { .. } | EntityKind::Player { .. } => entity.health() <= 0.0,
+        _ => false,
+    }
+}
+
 impl Motion {
     pub fn new(entity: &Entity) -> Self {
         let Smoothed {
@@ -256,6 +266,7 @@ impl Motion {
     }
 
     pub fn tick(&mut self, entity: &Entity) {
+        self.dying |= out_of_health(entity);
         if self.dying {
             self.death_time += 1;
         }
@@ -925,6 +936,26 @@ mod tests {
         }
         assert!(animator.take_dead().is_empty());
         assert_eq!(animator.get(5).unwrap().sample(0.0).death, 0.0);
+    }
+
+    #[test]
+    fn a_mob_that_is_already_dead_disappears() {
+        const SHEEP: u8 = 91;
+        const HEALTH: u8 = 6;
+        let at = FixedPos { x: 0, y: 0, z: 0 };
+        let mob = |kind| Entity::new(EntityKind::Mob { kind }, at, 0, 0);
+        let mut entities = Entities::default();
+        for (id, kind) in [(5, SHEEP), (6, SHEEP), (7, DRAGON)] {
+            entities.spawn(id, mob(kind));
+        }
+        entities.apply_meta(6, HEALTH, mako_world::MetaValue::Float(0.0));
+        entities.apply_meta(7, HEALTH, mako_world::MetaValue::Float(0.0));
+        let mut animator = Animator::default();
+        animator.track(&entities);
+        for _ in 0..4 {
+            animator.advance(TICK_SECONDS as f32 * 10.0, &mut entities, dry);
+        }
+        assert_eq!(animator.take_dead(), vec![6]);
     }
 
     #[test]

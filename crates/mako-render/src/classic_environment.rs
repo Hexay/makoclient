@@ -6,7 +6,8 @@ use crate::boss_darkness::darkened;
 use crate::daylight::{
     Dimension, Environment, FOG_BASE, FogShape, SkyState, UNLIMITED_FOG_CHUNKS, WeatherView,
     biome_sky_color, blindness_fog_end, blindness_fog_scale, celestial_angle, fluid_fog_density,
-    horizon_glow_with, luminance, night_vision_scale, weathered_fog_color, weathered_sky_color,
+    horizon_glow_with, luminance, night_vision_scale, star_brightness, weathered_fog_color,
+    weathered_sky_color,
 };
 
 const NETHER_FOG: [f32; 3] = [0.2, 0.03, 0.03];
@@ -194,5 +195,7 @@ pub(crate) fn environment(
         sky_drop: state.sky_drop,
         sky_fog,
         clouds: cloud_color(angle, weather),
+        void_plane: state.void_plane,
+        stars: star_brightness(angle),
     }
 }

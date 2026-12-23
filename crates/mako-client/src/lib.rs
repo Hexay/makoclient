@@ -19,8 +19,9 @@ use mako_client_v774::{
     v774_bob, v774_chat, v774_chat_events, v774_containers, v774_controls, v774_crafting,
     v774_creative, v774_death, v774_debug, v774_effects, v774_game, v774_hand, v774_host, v774_hud,
     v774_hud_mods, v774_hurt, v774_icons, v774_item_name, v774_join, v774_level_events,
-    v774_motion_sounds, v774_music, v774_options, v774_overlay, v774_particles, v774_pause,
-    v774_recipe_book, v774_server_hud, v774_shell, v774_sounds, v774_weather, v774_worlds,
+    v774_mod_menu, v774_motion_sounds, v774_music, v774_options, v774_overlay, v774_particles,
+    v774_pause, v774_recipe_book, v774_server_hud, v774_shell, v774_sounds, v774_weather,
+    v774_worlds,
 };
 pub use mako_client_v774::{v774_item_use, v774_player};
 pub use net::EntityEvent;
@@ -41,7 +42,6 @@ mod crash;
 mod crash_log;
 pub mod creature;
 mod eased;
-mod enchant_book;
 mod enchant_ui;
 mod entity_particles;
 mod environment;
@@ -49,6 +49,7 @@ mod favicon;
 mod fed;
 #[cfg(feature = "frame-log")]
 mod framelog;
+mod gpu_recovery;
 #[cfg(feature = "dev")]
 mod hand_parity;
 mod headless;
@@ -93,10 +94,10 @@ mod settings;
 pub mod sim;
 mod snapshot;
 mod soft_bodies;
+mod software_renderer;
 mod sound;
 mod startup;
 mod tab_complete;
-mod table_books;
 mod teardown;
 mod telemetry;
 mod theme_particles;
@@ -106,6 +107,7 @@ mod tnt_timer;
 mod trade_ui;
 mod turn_trace;
 mod v774_bot;
+mod v774_mod_menu_host;
 pub mod view;
 mod view_bob;
 mod view_hurt;
@@ -211,10 +213,10 @@ fn run_client() -> Result<()> {
     };
     let backends = match (backend, value("--prefer-backend")) {
         (Some(name), _) => vec![parse_backend("--backend", &name)?],
-        (None, Some(name)) => {
-            mako_render::backend_candidates_preferring(parse_backend("--prefer-backend", name)?)
-        }
-        (None, None) => mako_render::backend_candidates(),
+        (None, Some(name)) => gpu_recovery::order(mako_render::backend_candidates_preferring(
+            parse_backend("--prefer-backend", name)?,
+        )),
+        (None, None) => gpu_recovery::order(mako_render::backend_candidates()),
     };
     if session.is_none() && OFFLINE_ALLOWED && benchmark.is_none() {
         log::warn!(
@@ -241,6 +243,7 @@ fn run_client() -> Result<()> {
             .with_context(|| format!("unknown --game-version {id}; use 1.8.9 or 1.21.11"))?,
     };
     telemetry::set_game(game_version.game_version());
+    v774_mod_menu::set_mod_menu_host(v774_mod_menu_host::host);
     v774_game::set_activity_hook(|code| {
         telemetry::heartbeat(match code {
             1 => telemetry::Activity::Singleplayer,

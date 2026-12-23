@@ -11,6 +11,7 @@ use crate::arena::FreeList;
 use crate::atlas::{TileMips, atlas_mips};
 use crate::cull::{GpuCull, Record};
 use crate::daylight::{FogUniform, Lighting};
+use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::frustum::Frustum;
 use crate::gpu_timing::Readback;
@@ -271,10 +272,15 @@ fn pack_bounds(bounds: [i8; 3]) -> u32 {
     })
 }
 
+struct WorldPipelines {
+    passes: [wgpu::RenderPipeline; 3],
+    moving: wgpu::RenderPipeline,
+}
+
 pub struct WorldRenderer {
     device: wgpu::Device,
     queue: GatedQueue,
-    pipelines: [wgpu::RenderPipeline; 3],
+    pipelines: Deferred<WorldPipelines>,
     moving: MovingRenderer,
     bind_group: wgpu::BindGroup,
     layout: wgpu::BindGroupLayout,
@@ -318,6 +324,7 @@ pub struct WorldRenderer {
     boss_darkness: f32,
     fullbright: f32,
     end_light: bool,
+    nether_faces: bool,
     atlas_texture: wgpu::Texture,
     atlas_view: wgpu::TextureView,
     animator: Option<Animator>,
@@ -736,74 +743,80 @@ impl WorldRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
-        let make = |label, fragment, cull, blend, depth_write| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: VERTEX_SIZE,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &wgpu::vertex_attr_array![0 => Uint32x3],
+        let pipelines = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
+                let make = |label, fragment, cull, blend, depth_write| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some("vs_main"),
+                            compilation_options: Default::default(),
+                            buffers: &[
+                                Some(wgpu::VertexBufferLayout {
+                                    array_stride: VERTEX_SIZE,
+                                    step_mode: wgpu::VertexStepMode::Vertex,
+                                    attributes: &wgpu::vertex_attr_array![0 => Uint32x3],
+                                }),
+                                Some(SECTION_ID_LAYOUT),
+                            ],
+                        },
+                        primitive: wgpu::PrimitiveState {
+                            cull_mode: cull,
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: DEPTH_FORMAT,
+                            depth_write_enabled: Some(depth_write),
+                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                            stencil: Default::default(),
+                            bias: Default::default(),
                         }),
-                        Some(SECTION_ID_LAYOUT),
-                    ],
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: cull,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(depth_write),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some(fragment),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend,
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                let back = Some(wgpu::Face::Back);
+                let passes = [
+                    make("opaque", "fs_opaque", back, None, true),
+                    make("cutout", "fs_cutout", None, None, true),
+                    make(
+                        "translucent",
+                        "fs_translucent",
+                        back,
+                        Some(wgpu::BlendState::ALPHA_BLENDING),
+                        false,
+                    ),
+                ];
+                let moving = MovingRenderer::pipeline(
+                    &device,
+                    &shader,
+                    &pipeline_layout,
+                    (color_format, DEPTH_FORMAT),
+                );
+                WorldPipelines { passes, moving }
             })
         };
-        let moving = MovingRenderer::new(
-            device,
-            &shader,
-            &pipeline_layout,
-            (color_format, DEPTH_FORMAT),
-        );
-        let back = Some(wgpu::Face::Back);
-        let pipelines = [
-            make("opaque", "fs_opaque", back, None, true),
-            make("cutout", "fs_cutout", None, None, true),
-            make(
-                "translucent",
-                "fs_translucent",
-                back,
-                Some(wgpu::BlendState::ALPHA_BLENDING),
-                false,
-            ),
-        ];
 
         Self {
             device: device.clone(),
             queue: queue.clone(),
             pipelines,
-            moving,
+            moving: MovingRenderer::new(device),
             bind_group,
             layout,
             frame_buffer,
@@ -844,6 +857,7 @@ impl WorldRenderer {
             boss_darkness: 0.0,
             fullbright: 0.0,
             end_light: false,
+            nether_faces: false,
             atlas_texture,
             atlas_view,
             animator: None,
@@ -885,7 +899,11 @@ impl WorldRenderer {
 
     pub fn light_extra(&self) -> [f32; 4] {
         [
-            f32::from(u8::from(self.end_light)),
+            if self.nether_faces {
+                -1.0
+            } else {
+                f32::from(u8::from(self.end_light))
+            },
             self.brightening(),
             self.torch_flicker,
             self.sky_rg,
@@ -1146,6 +1164,10 @@ impl WorldRenderer {
         self.torch_flicker = flicker;
     }
 
+    pub fn set_nether_faces(&mut self, nether: bool) {
+        self.nether_faces = nether;
+    }
+
     pub fn set_end_light(&mut self, end: bool) {
         self.end_light = end;
     }
@@ -1387,7 +1409,7 @@ impl WorldRenderer {
         pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         pass.set_vertex_buffer(1, self.section_ids.slice(..));
         for kind in kinds {
-            pass.set_pipeline(&self.pipelines[kind]);
+            pass.set_pipeline(&self.pipelines.passes[kind]);
             for (page, command, count, room) in cull.draws(kind, phase) {
                 pass.set_vertex_buffer(0, self.pages[page as usize].buffer.slice(..));
                 pass.multi_draw_indexed_indirect_count(
@@ -1518,7 +1540,8 @@ impl WorldRenderer {
         self.light.show(&self.queue, self.lighting());
         let frustum = Frustum::from_view_proj(&relative.view_proj);
         let shift = relative.origin.as_vec3();
-        self.culling_now = gpu_culling_for(self.gpu_culling, self.integrated, self.render_distance)
+        self.culling_now = !self.lookup.is_empty()
+            && gpu_culling_for(self.gpu_culling, self.integrated, self.render_distance)
             && self.cull.as_ref().is_some_and(GpuCull::has_depth);
         if let (false, Some(cull)) = (self.culling_now, &mut self.cull) {
             cull.forget();
@@ -1889,7 +1912,7 @@ impl WorldRenderer {
         }
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-        self.moving.draw(pass);
+        self.moving.draw(pass, &self.pipelines.moving);
     }
 
     fn draw_kinds(
@@ -1909,7 +1932,7 @@ impl WorldRenderer {
                 return;
             };
             for kind in kinds {
-                pass.set_pipeline(&self.pipelines[kind]);
+                pass.set_pipeline(&self.pipelines.passes[kind]);
                 for group in &self.draw_groups[kind] {
                     if group.count == 0 {
                         continue;
@@ -1926,7 +1949,7 @@ impl WorldRenderer {
                 .flatten()
         };
         for kind in kinds {
-            pass.set_pipeline(&self.pipelines[kind]);
+            pass.set_pipeline(&self.pipelines.passes[kind]);
             let mut page = u32::MAX;
             let mut draw = |v: &Visible| {
                 let Some(s) = &self.slots[v.slot as usize] else {

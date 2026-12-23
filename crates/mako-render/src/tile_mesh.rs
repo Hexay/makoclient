@@ -217,6 +217,7 @@ pub fn pattern_file(code: &str) -> Option<&'static str> {
         .map(|(_, file)| *file)
 }
 
+/// The colour of a banner dye, numbered as banners and dye items number them (0 black, 15 white).
 pub fn dye_color(index: u8) -> [f32; 3] {
     let rgb = DYE_RGB[usize::from(index & 15)];
     [
@@ -948,7 +949,13 @@ mod tests {
     fn dye_colors_follow_dye_order() {
         assert_eq!(dye_color(15), [1.0; 3]);
         assert_eq!(dye_color(31), dye_color(15));
-        assert!(dye_color(0)[0] < 0.2);
+        for (index, rgb) in [(0, [0.1; 3]), (1, [0.6, 0.2, 0.2]), (14, [0.85, 0.5, 0.2])] {
+            let color = dye_color(index);
+            assert!(
+                (0..3).all(|i| (color[i] - rgb[i]).abs() < 0.005),
+                "{color:?}"
+            );
+        }
     }
 
     fn world_with_column() -> World {
@@ -1376,13 +1383,39 @@ mod tests {
         assert_eq!(face_shade(&up, below), 1.0);
         let down = [up[0], up[3], up[2], up[1]];
         assert_eq!(face_shade(&down, below), 1.0);
-        assert_eq!(face_shade(&down, Vec3::new(0.5, 0.5, 0.5)), 0.4);
+        let bottom = face_shade(&down, Vec3::new(0.5, 0.5, 0.5));
+        assert!((bottom - 0.4).abs() < 1e-6, "{bottom}");
+        let north = [Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0, 0.0), Vec3::Y];
+        let east = [
+            Vec3::X,
+            Vec3::new(1.0, 0.0, 1.0),
+            Vec3::ONE,
+            Vec3::new(1.0, 1.0, 0.0),
+        ];
+        let centre = Vec3::splat(0.5);
+        assert!((face_shade(&north, centre) - 0.74).abs() < 0.005);
+        assert!((face_shade(&east, centre) - 0.497).abs() < 0.005);
     }
 
     #[test]
-    fn a_skull_without_a_turn_looks_north() {
-        let matrix = skull_matrix([0, 0, 0], BlockState::new(144, 1), 0);
-        let face = matrix.transform_vector3(Vec3::NEG_Z);
-        assert!((face - Vec3::NEG_Z).length() < 1e-6, "{face}");
+    fn a_skull_faces_north_at_rotation_zero_and_turns_clockwise() {
+        let floor = BlockState::new(144, 1);
+        let face = |block, rotation| {
+            skull_matrix([0, 0, 0], block, rotation)
+                .transform_vector3(Vec3::NEG_Z)
+                .round()
+        };
+        assert_eq!(face(floor, 0), Vec3::NEG_Z);
+        assert_eq!(face(floor, 4), Vec3::X);
+        assert_eq!(face(floor, 8), Vec3::Z);
+        assert_eq!(face(floor, 12), Vec3::NEG_X);
+        for (meta, away) in [
+            (2, Vec3::NEG_Z),
+            (3, Vec3::Z),
+            (4, Vec3::NEG_X),
+            (5, Vec3::X),
+        ] {
+            assert_eq!(face(BlockState::new(144, meta), 0), away, "wall {meta}");
+        }
     }
 }

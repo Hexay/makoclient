@@ -67,6 +67,20 @@ fn px(out: &mut Vec<Aabb>, at: [i32; 3], from: [f64; 3], to: [f64; 3]) {
     ));
 }
 
+/// The block's outline where it stands (dripstone is moved about in its cell).
+fn outline_shape(
+    short: &str,
+    info: &mako_world_v774::registry::BlockStateInfo,
+    at: [i32; 3],
+    out: &mut Vec<Aabb>,
+) {
+    let Some(shape) = mako_physics_v774::outline::find(short, |key| prop(info, key)) else {
+        return;
+    };
+    let offset = mako_world_v774::position::outline_offset(short, at[0], at[2]);
+    mako_physics_v774::outline::push(shape, offset, at, out);
+}
+
 /// The panel of a door or open trapdoor against the side it faces away from: the cell side
 /// (`north` is z 13 to 16, `south` z 0 to 3, `east` x 0 to 3, `west` x 13 to 16).
 fn panel(out: &mut Vec<Aabb>, at: [i32; 3], side: &str) {
@@ -78,12 +92,14 @@ fn panel(out: &mut Vec<Aabb>, at: [i32; 3], side: &str) {
     }
 }
 
+/// How far above a sleeping player's eye the first person camera sits (same recording).
+pub const SLEEPING_CAMERA_LIFT: f64 = 0.3;
+
 /// The yaw of the direction a bed faces (south 0, west 90, north 180, east 270) for the bed at
-/// the block holding `feet`, `None` when that block is no bed. A sleeping player's camera takes
-/// its look from the bed, not from the mouse: the first person camera looks 180 degrees from
-/// this yaw and the back camera along it, with the pitch level (measured with the real client,
-/// `1.21.11-camera-sleep`: bed facing south, west, north and east give first person camera yaws
-/// -180, -90, 0 and 90; the back camera for south looks along +z, yaw 0).
+/// the block holding `feet`, `None` when that block is no bed. A sleeping player's first person
+/// camera looks 180 degrees from this yaw with the pitch level (measured with the real client,
+/// `1.21.11-camera-sleep`: beds facing south, west, north and east give camera yaws -180, -90, 0
+/// and 90). The F5 views keep the player's own yaw.
 pub fn bed_facing_yaw(world: &WorldCollider<'_>, feet: [f64; 3]) -> Option<f32> {
     let at = feet.map(|v| v.floor() as i32);
     let state = world.world.block(at[0], at[1], at[2])?;
@@ -193,23 +209,31 @@ fn thin_shape(
             _ => px(out, at, [6.5, 0.0, 6.5], [9.5, 16.0, 9.5]),
         },
         "end_rod" | "lightning_rod" => px(out, at, [6.0, 0.0, 6.0], [10.0, 16.0, 10.0]),
-        // From the wiki's collision shape; the real run's anvil fell to the floor, so it is not
-        // measured.
-        "anvil" | "chipped_anvil" | "damaged_anvil" => {
-            px(out, at, [2.0, 0.0, 2.0], [14.0, 4.0, 14.0]);
-            if matches!(prop(info, "facing"), Some("east" | "west")) {
-                px(out, at, [4.0, 4.0, 3.0], [12.0, 5.0, 13.0]);
-                px(out, at, [6.0, 5.0, 4.0], [10.0, 10.0, 12.0]);
-                px(out, at, [3.0, 10.0, 0.0], [13.0, 16.0, 16.0]);
-            } else {
-                px(out, at, [3.0, 4.0, 4.0], [13.0, 5.0, 12.0]);
-                px(out, at, [4.0, 5.0, 6.0], [12.0, 10.0, 10.0]);
-                px(out, at, [0.0, 10.0, 3.0], [16.0, 16.0, 13.0]);
-            }
+        // Bamboo is narrower to the camera than its outline: a post 1.5 px to each side of the
+        // middle, moved with the block's offset (read off the `220_bamboo` camera trace).
+        "bamboo" => {
+            let [dx, _, dz] = mako_world_v774::position::outline_offset(short, x, z);
+            let (dx, dz) = (dx * 16.0, dz * 16.0);
+            px(
+                out,
+                at,
+                [6.5 + dx, 0.0, 6.5 + dz],
+                [9.5 + dx, 16.0, 9.5 + dz],
+            );
         }
-        "flower_pot" => px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 11.0]),
-        _ if short.ends_with("_skull") || short.ends_with("_head") => {
-            px(out, at, [4.0, 0.0, 4.0], [12.0, 8.0, 12.0]);
+        // The camera meets these in their outline: the real client's own shapes (the oracle's
+        // block probe), checked against its camera by `camera_1211`.
+        "anvil" | "chipped_anvil" | "damaged_anvil" | "brewing_stand" | "lectern"
+        | "grindstone" | "bell" | "cake" | "candle" | "hopper" | "campfire" | "soul_campfire"
+        | "daylight_detector" | "conduit" | "dragon_egg" | "decorated_pot" | "cactus"
+        | "heavy_core" | "turtle_egg" | "flower_pot" | "pointed_dripstone" => {
+            outline_shape(short, info, at, out)
+        }
+        _ if short.ends_with("_candle")
+            || short.ends_with("_skull")
+            || short.ends_with("_head") =>
+        {
+            outline_shape(short, info, at, out)
         }
         _ => return false,
     }

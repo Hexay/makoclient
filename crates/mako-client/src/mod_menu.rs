@@ -28,6 +28,8 @@ use crate::peakstone_mods::{self, Area};
 use crate::smooth_scroll::{SmoothScroll, wheel_lines};
 use crate::widgets::{Field, Rect};
 
+mod icons;
+mod input;
 mod locker;
 mod peakstone;
 mod profiles;
@@ -84,6 +86,7 @@ const STORE_BUTTON_H: f32 = 17.0;
 const STORE_CLAIM_H: f32 = 12.0;
 const CLAIM_ERROR: u32 = 0xf0_7a_7a;
 const HANDLE: f32 = 4.0;
+const SHOP_BACK: u32 = 0x101114;
 const PANEL_RADIUS: f32 = 10.0;
 const LOCKER_MARGIN: f32 = 14.0;
 const ROW_H: f32 = 26.0;
@@ -107,10 +110,19 @@ pub enum StoreView {
     Home,
     Explore,
     Collections,
+    Collection(usize),
     Creators,
     Creator(usize),
     Detail(usize),
     Coins,
+}
+
+/// Where typed text goes on the Store page. A code can be typed or pasted without clicking its field first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StoreField {
+    Idle,
+    Code,
+    Search,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -298,7 +310,7 @@ const SECTIONS: [(Section, &str, &str, Glyph); 7] = [
     (
         Section::Hud,
         "HUD",
-        "Your name tag, the HUD editor and the layout",
+        "Your name tag, hats, the HUD editor and the layout",
         Glyph::Hud,
     ),
     (
@@ -330,6 +342,7 @@ enum Flag {
     ReducedDebug,
     RecordPackets,
     OwnNameTag,
+    HatReplacesHelmet,
     Vsync,
     LowLatency,
     EntityShadows,
@@ -341,6 +354,7 @@ impl Flag {
         match self {
             Self::RecordPackets => options.record_packets,
             Self::OwnNameTag => options.own_name_tag,
+            Self::HatReplacesHelmet => options.hat_replaces_helmet,
             Self::ChatColors => options.chat_colors,
             Self::ChatLinks => options.chat_links,
             Self::ChatLinksPrompt => options.chat_links_prompt,
@@ -356,6 +370,7 @@ impl Flag {
         let value = match self {
             Self::RecordPackets => &mut options.record_packets,
             Self::OwnNameTag => &mut options.own_name_tag,
+            Self::HatReplacesHelmet => &mut options.hat_replaces_helmet,
             Self::ChatColors => &mut options.chat_colors,
             Self::ChatLinks => &mut options.chat_links,
             Self::ChatLinksPrompt => &mut options.chat_links_prompt,
@@ -517,6 +532,9 @@ impl Row {
                 Flag::OwnNameTag => {
                     "Shows your own name tag above your head in third person. Only you see it."
                 }
+                Flag::HatReplacesHelmet => {
+                    "Shows a hat instead of the helmet, for every player you see and you. Off shows the helmet and hides the hat."
+                }
                 Flag::Vsync => {
                     "Matches the frame rate to your screen. Stops tearing but can add delay."
                 }
@@ -527,7 +545,7 @@ impl Row {
                     "Draws the dark spots under mobs and players. Off saves GPU time."
                 }
                 Flag::AnimatedTextures => {
-                    "Moves water, lava and portals. Off freezes them and saves some GPU time. Fire always moves."
+                    "Moves portals, sea lanterns and prismarine. Off freezes them and saves a little GPU time. Water, lava and fire always move."
                 }
             },
             Self::Cycle(cycle) => match cycle {
@@ -596,12 +614,15 @@ impl Row {
                 Flag::ReducedDebug => ("Reduced debug info", "Shorter F3 screen"),
                 Flag::RecordPackets => ("Record server packets", "Saves what the server sends"),
                 Flag::OwnNameTag => ("Show own nametag", "Your name above you in third person"),
+                Flag::HatReplacesHelmet => {
+                    ("Hats replace helmets", "Show the hat instead of the helmet")
+                }
                 Flag::Vsync => ("VSync", "Match the screen refresh rate"),
                 Flag::LowLatency => ("Low latency mode", "Show clicks sooner"),
                 Flag::EntityShadows => ("Entity shadows", "Dark spots under mobs and players"),
                 Flag::AnimatedTextures => (
                     "Animated textures",
-                    "Moving water and lava, fire always moves",
+                    "Portals and more. Water, lava, fire always move",
                 ),
             },
             Self::Cycle(cycle) => match cycle {
@@ -666,6 +687,7 @@ fn section_rows(section: Section) -> &'static [Row] {
         ],
         Section::Hud => &[
             Row::Flag(Flag::OwnNameTag),
+            Row::Flag(Flag::HatReplacesHelmet),
             Row::Guides,
             Row::Snap,
             Row::ResetLayout,
@@ -734,7 +756,17 @@ enum Hit {
     StoreBack,
     StoreSlide(usize),
     StoreChip(usize),
+    StoreCategory(usize),
     StoreCreator(usize),
+    StoreCollection(usize),
+    StoreLink(usize, usize),
+    StoreJoin,
+    StoreSearch,
+    StoreSearchClear,
+    StoreSort,
+    StoreBuy(usize),
+    StoreBuyCancel,
+    StoreAll,
     FilterChip(usize),
     PreviewZoom(i8),
     PreviewReset,
@@ -870,6 +902,16 @@ impl Hit {
                 | Self::StoreBack
                 | Self::StoreSlide(_)
                 | Self::StoreChip(_)
+                | Self::StoreCategory(_)
+                | Self::StoreCreator(_)
+                | Self::StoreCollection(_)
+                | Self::StoreLink(..)
+                | Self::StoreJoin
+                | Self::StoreSearchClear
+                | Self::StoreSort
+                | Self::StoreBuy(_)
+                | Self::StoreBuyCancel
+                | Self::StoreAll
                 | Self::PreviewZoom(_)
                 | Self::PreviewReset
                 | Self::ClaimSend
@@ -1081,8 +1123,12 @@ fn snap_axis(origin: f32, extent: f32, screen: f32, radius: f32) -> Option<(f32,
         .map(|(anchor, guide, _)| (anchor, guide))
 }
 
+pub use input::{Handled, Held};
+
 pub struct ModMenu {
     open: bool,
+    /// The mods the running game has; `None` is every mod and every page.
+    only: Option<fn(&str) -> bool>,
     themes_only: bool,
     locker_only: bool,
     locker_from_editor: bool,
@@ -1103,6 +1149,14 @@ pub struct ModMenu {
     store_slide: usize,
     store_slide_time: f32,
     store_chip: usize,
+    store_sort: shop::Sort,
+    store_search: TextEdit,
+    store_search_text: String,
+    store_query: String,
+    store_field: StoreField,
+    store_trail: Vec<(StoreView, f32)>,
+    /// The item whose price the player was asked to confirm, and when.
+    store_confirm: Option<(usize, Instant)>,
     avatar_slots: Vec<(Arc<str>, u16)>,
     player_name: String,
     player_skin: Option<u16>,
@@ -1771,395 +1825,17 @@ fn poly(ui: &mut Ui, points: &[(f32, f32)], width: f32, color: Color) {
     }
 }
 
-pub(crate) const PIXEL_ICONS: [(&str, &[u8]); 6] = [
-    (
-        mako_mods::ITEMS_2D,
-        include_bytes!("../../../brand/icons/items-2d-16.png"),
-    ),
-    (
-        mako_mods::ITEM_PHYSICS,
-        include_bytes!("../../../brand/icons/item-physics-16.png"),
-    ),
-    (
-        mako_mods::KILL_SOUNDS,
-        include_bytes!("../../../brand/icons/kill-sounds-16.png"),
-    ),
-    (
-        mako_mods::NAMETAG,
-        include_bytes!("../../../brand/icons/nametag-16.png"),
-    ),
-    (
-        "action_bar",
-        include_bytes!("../../../brand/icons/action-bar-16.png"),
-    ),
-    (
-        mako_mods::CUSTOM_SKY,
-        include_bytes!("../../../brand/icons/custom-sky-16.png"),
-    ),
-];
-
 fn mod_icon(ui: &mut Ui, id: &str, (cx, cy): (f32, f32), r: f32, color: Color) {
-    if let Some((slot, (_, png))) = PIXEL_ICONS
-        .iter()
-        .enumerate()
-        .find(|(_, (key, _))| *key == id)
+    if let Some(png) = icons::of(id)
+        && ui.mask_icon(png, (cx, cy), r * 2.0, color)
     {
-        let edge = mako_assets::GLYPH_CELL;
-        // Unicode glyphs start their font IDs at one in the high 32 bits.
-        if let Some([u, v]) = ui.glyph_cell(slot as u64, || {
-            let image = mako_assets::decode_png(png).ok()?;
-            if (image.width, image.height) != (edge, edge) {
-                return None;
-            }
-            image.rgba.try_into().ok()
-        }) {
-            let edge = edge as f32;
-            ui.sprite(cx - r, cy - r, r * 2.0, r * 2.0, [u, v, edge, edge], color);
-            return;
-        }
+        return;
     }
     let w = (r * 0.14).max(0.9);
     let p = |x: f32, y: f32| (cx + x * r, cy + y * r);
-    let dot = |ui: &mut Ui, (x, y): (f32, f32), size: f32| {
-        ui.rect(x - size, y - size, size * 2.0, size * 2.0, color, size);
-    };
-    match id {
-        mako_mods::KEYSTROKES => {
-            let key = 0.56;
-            for (x, y) in [(0.0, -0.36), (-0.62, 0.3), (0.0, 0.3), (0.62, 0.3)] {
-                let (kx, ky) = p(x - key / 2.0, y - key / 2.0);
-                ui.stroke(kx, ky, key * r, key * r, color, r * 0.12, w);
-            }
-        }
-        mako_mods::CPS => {
-            let (x, y) = p(-0.5, -0.82);
-            ui.stroke(x, y, r, 1.64 * r, color, 0.5 * r, w);
-            ui.line(p(0.0, -0.82), p(0.0, -0.22), w, color);
-            ui.line(p(-0.5, -0.22), p(0.5, -0.22), w, color);
-        }
-        mako_mods::FPS => {
-            ring(ui, p(0.0, 0.25), 0.88 * r, w, PI, TAU, color);
-            for angle in [PI * 1.2, PI * 1.5, PI * 1.8] {
-                let (s, c) = angle.sin_cos();
-                ui.line(
-                    p(0.62 * c, 0.25 + 0.62 * s),
-                    p(0.78 * c, 0.25 + 0.78 * s),
-                    w,
-                    color,
-                );
-            }
-            ui.line(p(0.0, 0.25), p(0.42, -0.3), w, color);
-            dot(ui, p(0.0, 0.25), 0.13 * r);
-        }
-        mako_mods::ARMOR_STATUS => poly(
-            ui,
-            &[
-                p(0.0, -0.86),
-                p(0.72, -0.6),
-                p(0.66, 0.08),
-                p(0.0, 0.86),
-                p(-0.66, 0.08),
-                p(-0.72, -0.6),
-            ],
-            w,
-            color,
-        ),
-        mako_mods::POTION_STATUS => {
-            ring(ui, p(0.0, 0.3), 0.55 * r, w, -1.2, 4.34, color);
-            ui.line(p(-0.2, -0.68), p(-0.2, -0.2), w, color);
-            ui.line(p(0.2, -0.68), p(0.2, -0.2), w, color);
-            ui.line(p(-0.32, -0.68), p(0.32, -0.68), w, color);
-            ui.line(p(-0.42, 0.34), p(0.42, 0.34), w, color);
-        }
-        mako_mods::COORDINATES => {
-            let head = p(0.0, -0.25);
-            ring(ui, head, 0.55 * r, w, PI * 0.82, PI * 2.18, color);
-            let tip = p(0.0, 0.9);
-            for angle in [PI * 0.18, PI * 0.82] {
-                let (s, c) = angle.sin_cos();
-                ui.line(p(0.55 * c, -0.25 + 0.55 * s), tip, w, color);
-            }
-            ring(ui, head, 0.18 * r, w, 0.0, TAU, color);
-        }
-        mako_mods::TOGGLE_SNEAK => {
-            ui.line(p(-0.62, -0.5), p(0.0, -0.05), w, color);
-            ui.line(p(0.62, -0.5), p(0.0, -0.05), w, color);
-            ui.line(p(-0.62, 0.15), p(0.0, 0.6), w, color);
-            ui.line(p(0.62, 0.15), p(0.0, 0.6), w, color);
-        }
-        mako_mods::TOGGLE_SPRINT => poly(
-            ui,
-            &[
-                p(0.18, -0.9),
-                p(-0.42, 0.1),
-                p(0.02, 0.1),
-                p(-0.18, 0.9),
-                p(0.42, -0.12),
-                p(-0.02, -0.12),
-            ],
-            w,
-            color,
-        ),
-        mako_mods::FREELOOK => {
-            ring(ui, p(0.0, 0.75), 1.15 * r, w, -2.43, -0.71, color);
-            ring(ui, p(0.0, -0.75), 1.15 * r, w, 0.71, 2.43, color);
-            ring(ui, (cx, cy), 0.3 * r, w, 0.0, TAU, color);
-            dot(ui, (cx, cy), 0.1 * r);
-        }
-        mako_mods::PING => {
-            for (i, height) in [0.35, 0.65, 0.95, 1.3].into_iter().enumerate() {
-                let (x, y) = p(-0.86 + i as f32 * 0.5, 0.65 - height);
-                ui.rect(x, y, 0.22 * r, height * r, color, 0.06 * r);
-            }
-        }
-        mako_mods::DIRECTION => {
-            ring(ui, (cx, cy), 0.88 * r, w, 0.0, TAU, color);
-            poly(
-                ui,
-                &[p(0.0, -0.58), p(0.22, 0.0), p(0.0, 0.58), p(-0.22, 0.0)],
-                w,
-                color,
-            );
-            ui.line(p(0.0, -0.58), (cx, cy), w * 1.6, color);
-        }
-        mako_mods::CUSTOM_CROSSHAIR => {
-            ring(ui, (cx, cy), 0.55 * r, w, 0.0, TAU, color);
-            for (dx, dy) in [(0.0, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)] {
-                ui.line(p(dx * 0.3, dy * 0.3), p(dx * 0.92, dy * 0.92), w, color);
-            }
-        }
-        mako_mods::ZOOM => {
-            ring(ui, p(-0.15, -0.15), 0.58 * r, w, 0.0, TAU, color);
-            ui.line(p(0.28, 0.28), p(0.86, 0.86), w * 1.4, color);
-            ui.line(p(-0.42, -0.15), p(0.12, -0.15), w, color);
-            ui.line(p(-0.15, -0.42), p(-0.15, 0.12), w, color);
-        }
-        mako_mods::ITEM_COUNTER => {
-            poly(
-                ui,
-                &[
-                    p(0.0, -0.86),
-                    p(0.76, -0.46),
-                    p(0.0, -0.06),
-                    p(-0.76, -0.46),
-                ],
-                w,
-                color,
-            );
-            ui.line(p(-0.76, -0.46), p(-0.76, 0.42), w, color);
-            ui.line(p(0.76, -0.46), p(0.76, 0.42), w, color);
-            ui.line(p(0.0, -0.06), p(0.0, 0.86), w, color);
-            ui.line(p(-0.76, 0.42), p(0.0, 0.86), w, color);
-            ui.line(p(0.76, 0.42), p(0.0, 0.86), w, color);
-        }
-        mako_mods::PLAYTIME => {
-            ring(ui, (cx, cy), 0.86 * r, w, 0.0, TAU, color);
-            ui.line((cx, cy), p(0.0, -0.56), w, color);
-            ui.line((cx, cy), p(0.4, 0.2), w, color);
-        }
-        mako_mods::STOPWATCH => {
-            ring(ui, (cx, cy + 0.1 * r), 0.74 * r, w, 0.0, TAU, color);
-            ui.line(p(0.0, 0.1), p(0.0, -0.36), w, color);
-            ui.line(p(0.0, -0.64), p(0.0, -0.9), w, color);
-            ui.line(p(-0.24, -0.9), p(0.24, -0.9), w, color);
-        }
-        mako_mods::DAY_COUNTER => {
-            ring(ui, (cx, cy), 0.42 * r, w, 0.0, TAU, color);
-            for i in 0..8 {
-                let (dy, dx) = (i as f32 * TAU / 8.0).sin_cos();
-                ui.line(p(dx * 0.62, dy * 0.62), p(dx * 0.9, dy * 0.9), w, color);
-            }
-        }
-        mako_mods::COOLDOWNS => {
-            ui.line(p(-0.6, -0.8), p(0.6, -0.8), w, color);
-            ui.line(p(-0.6, 0.8), p(0.6, 0.8), w, color);
-            ui.line(p(-0.5, -0.8), p(0.0, 0.0), w, color);
-            ui.line(p(0.5, -0.8), p(0.0, 0.0), w, color);
-            ui.line(p(-0.5, 0.8), p(0.0, 0.0), w, color);
-            ui.line(p(0.5, 0.8), p(0.0, 0.0), w, color);
-        }
-        mako_mods::HEALTH_INDICATOR => {
-            ui.line(p(0.0, 0.8), p(-0.75, -0.05), w, color);
-            ui.line(p(0.0, 0.8), p(0.75, -0.05), w, color);
-            ui.line(p(-0.75, -0.05), p(-0.4, -0.6), w, color);
-            ui.line(p(-0.4, -0.6), p(0.0, -0.1), w, color);
-            ui.line(p(0.0, -0.1), p(0.4, -0.6), w, color);
-            ui.line(p(0.4, -0.6), p(0.75, -0.05), w, color);
-        }
-        mako_mods::COMBO => {
-            ui.line(p(-0.8, 0.5), p(0.0, -0.1), w * 1.4, color);
-            ui.line(p(0.0, -0.1), p(0.8, 0.5), w * 1.4, color);
-            ui.line(p(-0.8, -0.2), p(0.0, -0.8), w * 1.4, color);
-            ui.line(p(0.0, -0.8), p(0.8, -0.2), w * 1.4, color);
-        }
-        mako_mods::SCOREBOARD => {
-            let (x, y) = p(-0.7, -0.8);
-            ui.stroke(x, y, 1.4 * r, 1.6 * r, color, 0.12 * r, w);
-            ui.line(p(-0.3, -0.46), p(0.3, -0.46), w * 1.3, color);
-            for row in [-0.08, 0.24, 0.54] {
-                ui.line(p(-0.42, row), p(0.14, row), w, color);
-                dot(ui, p(0.4, row), 0.07 * r);
-            }
-        }
-        mako_mods::CHAT => {
-            poly(
-                ui,
-                &[
-                    p(-0.86, -0.66),
-                    p(0.86, -0.66),
-                    p(0.86, 0.4),
-                    p(-0.16, 0.4),
-                    p(-0.5, 0.8),
-                    p(-0.5, 0.4),
-                    p(-0.86, 0.4),
-                ],
-                w,
-                color,
-            );
-            ui.line(p(-0.5, -0.28), p(0.5, -0.28), w, color);
-            ui.line(p(-0.5, 0.04), p(0.2, 0.04), w, color);
-        }
-        mako_mods::TAB_LIST => {
-            for row in [-0.56, 0.0, 0.56] {
-                dot(ui, p(-0.64, row), 0.14 * r);
-                ui.line(p(-0.3, row), p(0.8, row), w * 1.2, color);
-            }
-        }
-        mako_mods::TITLES => {
-            ui.line(p(-0.6, -0.66), p(0.6, -0.66), w * 1.6, color);
-            ui.line(p(0.0, -0.66), p(0.0, 0.34), w * 1.6, color);
-            ui.line(p(-0.5, 0.74), p(0.5, 0.74), w, color);
-        }
-        mako_mods::BOSS_BAR => {
-            let (x, y) = p(-0.9, 0.06);
-            ui.stroke(x, y, 1.8 * r, 0.42 * r, color, 0.1 * r, w);
-            ui.line(p(-0.68, 0.27), p(0.24, 0.27), w * 1.4, color);
-            poly(
-                ui,
-                &[
-                    p(-0.44, -0.22),
-                    p(-0.54, -0.74),
-                    p(-0.18, -0.46),
-                    p(0.0, -0.82),
-                    p(0.18, -0.46),
-                    p(0.54, -0.74),
-                    p(0.44, -0.22),
-                ],
-                w,
-                color,
-            );
-        }
-        mako_mods::PAPER_DOLL => {
-            ring(ui, p(0.0, -0.58), 0.26 * r, w, 0.0, TAU, color);
-            ui.line(p(0.0, -0.3), p(0.0, 0.26), w * 1.3, color);
-            ui.line(p(-0.46, -0.1), p(0.46, -0.1), w * 1.3, color);
-            ui.line(p(0.0, 0.26), p(-0.3, 0.84), w * 1.3, color);
-            ui.line(p(0.0, 0.26), p(0.3, 0.84), w * 1.3, color);
-        }
-        mako_mods::SPEEDOMETER => {
-            ring(
-                ui,
-                (cx, cy + 0.2 * r),
-                0.82 * r,
-                w,
-                TAU * 0.46,
-                TAU * 1.04,
-                color,
-            );
-            ui.line((cx, cy + 0.2 * r), p(0.42, -0.3), w * 1.2, color);
-            dot(ui, p(0.0, 0.2), 0.1 * r);
-        }
-        mako_mods::SATURATION => {
-            ring(ui, p(-0.2, -0.2), 0.52 * r, w, 0.0, TAU, color);
-            ui.line(p(0.18, 0.18), p(0.6, 0.6), w * 1.6, color);
-            dot(ui, p(0.72, 0.56), 0.12 * r);
-            dot(ui, p(0.56, 0.72), 0.12 * r);
-        }
-        mako_mods::COMPASS => {
-            ring(ui, (cx, cy), 0.86 * r, w, 0.0, TAU, color);
-            poly(
-                ui,
-                &[p(0.4, -0.4), p(0.12, 0.12), p(-0.4, 0.4), p(-0.12, -0.12)],
-                w,
-                color,
-            );
-            ui.line(p(-0.12, -0.12), p(0.4, -0.4), w, color);
-        }
-        mako_mods::INVENTORY_HUD => {
-            for row in 0..2 {
-                for column in 0..3 {
-                    let (x, y) = p(-0.86 + column as f32 * 0.6, -0.56 + row as f32 * 0.6);
-                    ui.stroke(x, y, 0.5 * r, 0.5 * r, color, 0.08 * r, w);
-                }
-            }
-        }
-        mako_mods::LOW_FIRE => {
-            poly(
-                ui,
-                &[
-                    p(-0.5, 0.8),
-                    p(-0.62, 0.24),
-                    p(-0.3, -0.2),
-                    p(-0.14, 0.12),
-                    p(0.1, -0.7),
-                    p(0.44, -0.06),
-                    p(0.6, 0.34),
-                    p(0.46, 0.8),
-                    p(-0.5, 0.8),
-                ],
-                w,
-                color,
-            );
-        }
-        mako_mods::VIEW_MODEL => {
-            ui.line(p(-0.7, 0.7), p(0.5, -0.5), w * 1.4, color);
-            ui.line(p(-0.56, 0.16), p(-0.16, 0.56), w, color);
-            poly(ui, &[p(0.5, -0.8), p(0.8, -0.8), p(0.8, -0.5)], w, color);
-        }
-        mako_mods::LOW_HEALTH => {
-            ui.line(p(0.0, 0.8), p(-0.75, -0.05), w, color);
-            ui.line(p(0.0, 0.8), p(0.75, -0.05), w, color);
-            ui.line(p(-0.75, -0.05), p(-0.4, -0.6), w, color);
-            ui.line(p(-0.4, -0.6), p(0.0, -0.1), w, color);
-            ui.line(p(0.0, -0.1), p(0.4, -0.6), w, color);
-            ui.line(p(0.4, -0.6), p(0.75, -0.05), w, color);
-            ui.line(p(0.0, 0.08), p(0.0, 0.3), w, color);
-            dot(ui, p(0.0, 0.5), 0.07 * r);
-        }
-        mako_mods::CLOCK => {
-            ring(ui, (cx, cy), 0.86 * r, w, 0.0, TAU, color);
-            for (x, y) in [(0.0, -0.66), (0.66, 0.0), (0.0, 0.66), (-0.66, 0.0)] {
-                dot(ui, p(x, y), 0.07 * r);
-            }
-            ui.line((cx, cy), p(0.0, -0.42), w, color);
-            ui.line((cx, cy), p(0.3, 0.1), w, color);
-        }
-        mako_mods::SERVER_ADDRESS => {
-            for row in [-0.78, 0.02] {
-                let (x, y) = p(-0.86, row);
-                ui.stroke(x, y, 1.72 * r, 0.76 * r, color, 0.12 * r, w);
-                dot(ui, p(0.5, row + 0.38), 0.07 * r);
-            }
-        }
-        mako_mods::HITBOX => {
-            let (x, y) = p(-0.42, -0.86);
-            ui.stroke(x, y, 0.84 * r, 1.72 * r, color, 0.08 * r, w);
-            ui.line(p(-0.42, -0.2), p(0.42, -0.2), w, color);
-        }
-        mako_mods::MEMORY => {
-            let (x, y) = p(-0.6, -0.6);
-            ui.stroke(x, y, 1.2 * r, 1.2 * r, color, 0.12 * r, w);
-            for t in [-0.3, 0.0, 0.3] {
-                ui.line(p(t, -0.6), p(t, -0.86), w, color);
-                ui.line(p(t, 0.6), p(t, 0.86), w, color);
-            }
-        }
-        _ => {
-            for (x, y) in [(-0.42, -0.42), (0.42, -0.42), (-0.42, 0.42), (0.42, 0.42)] {
-                let (sx, sy) = p(x - 0.28, y - 0.28);
-                ui.stroke(sx, sy, 0.56 * r, 0.56 * r, color, 0.12 * r, w);
-            }
-        }
+    for (x, y) in [(-0.42, -0.42), (0.42, -0.42), (-0.42, 0.42), (0.42, 0.42)] {
+        let (sx, sy) = p(x - 0.28, y - 0.28);
+        ui.stroke(sx, sy, 0.56 * r, 0.56 * r, color, 0.12 * r, w);
     }
 }
 
@@ -2267,6 +1943,7 @@ impl ModMenu {
     pub fn new() -> Self {
         Self {
             open: false,
+            only: None,
             themes_only: false,
             locker_only: false,
             locker_from_editor: false,
@@ -2286,6 +1963,13 @@ impl ModMenu {
             store_slide: 0,
             store_slide_time: 0.0,
             store_chip: 0,
+            store_sort: shop::Sort::Newest,
+            store_search: TextEdit::new(MAX_SEARCH_CHARS),
+            store_search_text: String::new(),
+            store_query: String::new(),
+            store_field: StoreField::Idle,
+            store_trail: Vec::new(),
+            store_confirm: None,
             avatar_slots: Vec::new(),
             player_name: String::new(),
             player_skin: None,
@@ -2410,6 +2094,9 @@ impl ModMenu {
     }
 
     pub fn set_locker_tab(&mut self, tab: usize) {
+        if self.locker_tab != tab {
+            self.locker_yaw = locker::start_yaw(tab == 1);
+        }
         self.locker_tab = tab;
     }
 
@@ -2827,6 +2514,16 @@ impl ModMenu {
         self.open && mods.config.hud_editor.blur
     }
 
+    /// Offers only the mods `has` names, their settings and the HUD editor: no store,
+    /// locker, general settings, theme, profile or import pages.
+    pub fn limit_to(&mut self, has: fn(&str) -> bool) {
+        self.only = Some(has);
+    }
+
+    fn offers(&self, id: &str) -> bool {
+        self.only.is_none_or(|has| has(id))
+    }
+
     pub fn open(&mut self, page: Page) {
         self.open = true;
         self.themes_only = false;
@@ -3019,9 +2716,7 @@ impl ModMenu {
         self.crosshair_editor = false;
         if page == Page::Store {
             self.clear_claim();
-            self.store_view = StoreView::Home;
-            self.store_zoom = 1.0;
-            self.list_scroll.reset();
+            self.reset_store();
         }
         if !matches!(page, Page::Mod(_)) {
             self.from_editor = false;
@@ -3096,7 +2791,7 @@ impl ModMenu {
         self.cursor = (x, y);
         self.drawer_hover = self.has_sidebar() && self.rail.contains(self.menu_point(view));
         if let Some((from, yaw)) = self.locker_drag {
-            self.locker_yaw = yaw + (x - from) / view.menu_scale() * locker::DRAG_DEGREES;
+            self.locker_yaw = yaw - (x - from) / view.menu_scale() * locker::DRAG_DEGREES;
             return;
         }
         self.paint(view, mods);
@@ -3237,7 +2932,7 @@ impl ModMenu {
         self.editor_screen = view.gui_size();
         hud_mods::layout(
             &mods.config,
-            |id| mods.active(id),
+            |id| self.only.is_none_or(|has| has(id)) && mods.active(id),
             &editing,
             (self.editor_screen, view.gui()),
             &mut self.elements,
@@ -3268,10 +2963,9 @@ impl ModMenu {
     fn hub_blocks(&self, view: Viewport) -> bool {
         let menu = view.menu_scale();
         let size = (view.width as f32 / menu, view.height as f32 / menu);
-        let Some(&(button, _)) = editor_hub_buttons(size)
-            .iter()
-            .find(|(rect, _)| rect.contains(self.menu_point(view)))
-        else {
+        let Some(&(button, _)) = editor_hub_buttons(size).iter().find(|(rect, hit)| {
+            (self.only.is_none() || *hit == Hit::EditorMods) && rect.contains(self.menu_point(view))
+        }) else {
             return false;
         };
         let point = self.gui_point(view);
@@ -3564,9 +3258,7 @@ impl ModMenu {
         if self.picker.take().is_some() {
             return Outcome::default();
         }
-        if self.page == Page::Store && self.store_view != StoreView::Home {
-            self.store_view = StoreView::Home;
-            self.list_scroll.reset();
+        if self.page == Page::Store && self.store_back() {
             return Outcome::default();
         }
         if self.themes_only {
@@ -3696,6 +3388,7 @@ impl ModMenu {
             KeyCode::ArrowUp => self.focus = step(self.focus, -wide),
             KeyCode::Enter | KeyCode::NumpadEnter
                 if self.page == Page::Store
+                    && self.store_field != StoreField::Search
                     && (self.focus.is_none() || !self.claim_text.is_empty()) =>
             {
                 self.claim_code();
@@ -3726,7 +3419,11 @@ impl ModMenu {
                 self.focus = None;
             }
             KeyCode::Backspace if self.page == Page::Store => {
-                if self.claim.backspace(false) {
+                if self.store_field == StoreField::Search {
+                    if self.store_search.backspace(false) {
+                        self.refresh_store_search();
+                    }
+                } else if self.claim.backspace(false) {
                     self.claim_text = self.claim.text();
                 }
                 self.focus = None;
@@ -3735,10 +3432,16 @@ impl ModMenu {
             _ => {
                 if self.page == Page::Store
                     && let Some(text) = text
-                    && self.claim.insert(text)
                 {
-                    self.claim_text = self.claim.text();
-                    self.focus = None;
+                    if self.store_field == StoreField::Search {
+                        if self.store_search.insert(text) {
+                            self.refresh_store_search();
+                        }
+                    } else if self.claim.insert(text) {
+                        self.store_field = StoreField::Code;
+                        self.claim_text = self.claim.text();
+                        self.focus = None;
+                    }
                 }
                 if let Some(text) = text
                     && self.search_editor().is_some_and(|edit| edit.insert(text))
@@ -3777,7 +3480,11 @@ impl ModMenu {
             return false;
         }
         if self.page == Page::Store {
-            if self.claim.apply(key, word, select, clipboard) {
+            if self.store_field == StoreField::Search {
+                if self.store_search.apply(key, word, select, clipboard) {
+                    self.refresh_store_search();
+                }
+            } else if self.claim.apply(key, word, select, clipboard) {
                 self.claim_text = self.claim.text();
             }
         } else {
@@ -3799,7 +3506,6 @@ impl ModMenu {
         match hit {
             Hit::Backdrop
             | Hit::Search
-            | Hit::ClaimField
             | Hit::Card(usize::MAX)
             | Hit::Picker
             | Hit::Drawer
@@ -3842,50 +3548,60 @@ impl ModMenu {
                 }
             }
             Hit::StoreSection => {}
-            Hit::StoreCard(i) => {
-                self.store_view = StoreView::Detail(i);
-                self.store_zoom = 1.0;
-                self.locker_yaw = locker::START_YAW;
+            Hit::ClaimField => {
+                self.store_field = StoreField::Code;
+                outcome.click = false;
+            }
+            Hit::StoreSearch => {
+                self.store_field = StoreField::Search;
+                outcome.click = false;
+            }
+            Hit::StoreSearchClear => {
+                self.store_search.clear();
+                self.refresh_store_search();
+            }
+            Hit::StoreSort => {
+                self.store_sort = self.store_sort.next();
                 self.list_scroll.reset();
             }
+            Hit::StoreCard(i) => self.open_store_item(i),
             Hit::StoreTab(n) => {
-                self.store_view = match n {
+                self.enter_store(match n {
                     0 => StoreView::Home,
-                    1 | 4 => StoreView::Explore,
+                    1 => StoreView::Explore,
                     2 => StoreView::Collections,
                     _ => StoreView::Creators,
-                };
-                self.list_scroll.reset();
+                });
             }
-            Hit::StoreCoins => {
-                self.store_view = StoreView::Coins;
-                self.list_scroll.reset();
-            }
+            Hit::StoreCoins => self.enter_store(StoreView::Coins),
             Hit::StoreSlide(n) => {
                 self.store_slide = n;
                 self.store_slide_time = 0.0;
             }
-            Hit::StoreCreator(n) => {
-                self.store_view = StoreView::Creator(n);
-                self.list_scroll.reset();
-            }
+            Hit::StoreCreator(n) => self.enter_store(StoreView::Creator(n)),
+            Hit::StoreCollection(n) => self.enter_store(StoreView::Collection(n)),
+            Hit::StoreLink(creator, link) => shop::open_creator_link(creator, link),
+            Hit::StoreJoin => shop::open_discord(),
             Hit::StoreChip(n) => {
                 self.store_chip = n;
                 self.list_scroll.reset();
             }
-            Hit::StoreBack => {
-                self.store_view = StoreView::Home;
-                self.list_scroll.reset();
+            Hit::StoreCategory(chip) => {
+                self.store_chip = chip;
+                self.enter_store(StoreView::Explore);
             }
+            Hit::StoreBack => {
+                self.store_back();
+            }
+            Hit::StoreBuy(i) => self.buy_store_item(i),
+            Hit::StoreBuyCancel => self.cancel_store_buy(),
+            Hit::StoreAll => self.enter_store(StoreView::Explore),
             Hit::PreviewZoom(step) => {
                 self.store_zoom = (self.store_zoom + f32::from(step) * 0.2).clamp(0.6, 1.8);
             }
-            Hit::PreviewReset => {
-                self.store_zoom = 1.0;
-                self.locker_yaw = locker::START_YAW;
-            }
+            Hit::PreviewReset => self.reset_store_preview(),
             Hit::LockerTab(n) => {
-                self.locker_tab = n;
+                self.set_locker_tab(n);
                 self.list_scroll.reset();
             }
             Hit::Hat(n) => {
@@ -3920,7 +3636,15 @@ impl ModMenu {
                         crate::cosmetics::set(choice);
                         self.pending_save = true;
                     }
-                    locker::CapeAction::Store => self.show(Page::Store),
+                    locker::CapeAction::Store => {
+                        self.show(Page::Store);
+                        let at = crate::store::items()
+                            .iter()
+                            .position(|item| item.cape == Some(choice));
+                        if let Some(at) = at {
+                            self.open_store_item(at);
+                        }
+                    }
                     locker::CapeAction::Nothing => {}
                 }
             }
@@ -3951,7 +3675,12 @@ impl ModMenu {
                 }
             }
             Hit::ClaimSend => self.claim_code(),
-            Hit::Redeem => self.show(Page::Store),
+            Hit::Redeem => {
+                if self.page != Page::Store {
+                    self.show(Page::Store);
+                }
+                self.store_field = StoreField::Code;
+            }
             Hit::Section(n) => {
                 if self.page != Page::Settings {
                     self.show(Page::Settings);
@@ -4194,19 +3923,20 @@ impl ModMenu {
         if self.is_focused(hit) {
             outline(ui, rect, self.palette.accent, 4.0);
         }
+        let shop = self.shop_frame();
         let fill = match (primary, hovered) {
+            (true, true) if shop => self.palette.action_hover,
+            (true, false) if shop => self.palette.action,
             (true, _) => self.palette.accent_soft,
             (false, false) => self.palette.control,
             (false, true) => self.palette.control_hover,
         };
         ui.rect(rect.x, rect.y, rect.w, rect.h, fill, 4.0);
-        let mut color = rgb(TEXT);
-        if primary {
-            let mut edge = self.palette.accent;
-            edge[3] = if hovered { 0.9 } else { 0.55 };
-            ui.stroke(rect.x, rect.y, rect.w, rect.h, edge, 4.0, 0.7);
-            color = self.palette.accent_text;
-        }
+        let color = if primary && !shop {
+            self.palette.accent_text
+        } else {
+            rgb(TEXT)
+        };
         LABEL.centered(ui, rect, label, color);
         self.push(rect, hit);
     }
@@ -4239,6 +3969,9 @@ impl ModMenu {
             .and_then(|look| look.accent)
             .unwrap_or(mods.config.accent);
         self.palette = Palette::new(accent);
+        if self.shop_frame() {
+            self.palette = self.palette.plain();
+        }
         let base = ui.scale();
         let menu = view.menu_scale();
         let over_mod = self.page == Page::HudEditor && {
@@ -4345,7 +4078,10 @@ impl ModMenu {
             )
         };
         let p = Rect::new(((w - pw) / 2.0).round(), ((h - ph) / 2.0).round(), pw, ph);
-        if self.themes_only {
+        let shop = self.shop_frame();
+        if shop {
+            ui.rect(0.0, 0.0, w, h, rgb(SHOP_BACK), 0.0);
+        } else if self.themes_only {
             self.palette.backdrop(ui);
             if let Some((aspect, region, alpha)) = self.wallpaper_part() {
                 ui.rounded_image_region(0.0, 0.0, w, h, aspect, region, rgba(TEXT, alpha), 0.0);
@@ -4361,17 +4097,12 @@ impl ModMenu {
         } else {
             ui.rect(p.x, p.y, p.w, p.h, rgba(0x08090c, 0.96), PANEL_RADIUS);
         }
-        let shop = self.shop_frame();
         if !shop {
             ui.rect(p.x, p.y, p.w, p.h, self.palette.scrim, PANEL_RADIUS);
+            let glass = alpha(self.palette.panel, mods.config.panel_opacity / 0.72);
+            ui.rect(p.x, p.y, p.w, p.h, glass, PANEL_RADIUS);
+            ui.stroke(p.x, p.y, p.w, p.h, self.palette.border, PANEL_RADIUS, 0.7);
         }
-        let glass = if shop {
-            rgba(0x040a14, 0.35)
-        } else {
-            alpha(self.palette.panel, mods.config.panel_opacity / 0.72)
-        };
-        ui.rect(p.x, p.y, p.w, p.h, glass, PANEL_RADIUS);
-        ui.stroke(p.x, p.y, p.w, p.h, self.palette.border, PANEL_RADIUS, 0.7);
         self.push(p, Hit::Card(usize::MAX));
 
         let sidebar = !self.themes_only && !self.shop_frame();
@@ -4382,10 +4113,11 @@ impl ModMenu {
         };
         let mut x = left + PAD;
         if !sidebar {
-            let (_, brand_h) = brand::lockup_size(ui, BRAND_SIZE, true);
+            let (client_w, brand_h) = brand::lockup_size(ui, BRAND_SIZE, true);
             let at = (x, p.y + (HEADER_H - brand_h) / 2.0);
             x += if self.page == Page::Store {
-                brand::lockup_store(ui, at, BRAND_SIZE, self.palette.brand)
+                // As wide as the other name, so the tabs stay in place between the pages.
+                brand::lockup_store(ui, at, BRAND_SIZE, self.palette.brand).max(client_w)
             } else {
                 brand::lockup(ui, at, BRAND_SIZE, true, self.palette.brand)
             } + 16.0;
@@ -4430,7 +4162,8 @@ impl ModMenu {
                 1.0,
             ),
         ] {
-            if (self.themes_only && hit != Hit::TabSettings)
+            if (self.only.is_some() && hit != Hit::TabMods)
+                || (self.themes_only && hit != Hit::TabSettings)
                 || (self.shop_frame() && !matches!(hit, Hit::TabLocker | Hit::TabStore))
                 || (!self.shop_frame() && hit == Hit::TabLocker)
             {
@@ -4453,7 +4186,7 @@ impl ModMenu {
                 TAB_H,
             );
             let hovered = self.is_hovered(hit);
-            if open > 0.0 && !self.shop_frame() {
+            if open > 0.0 && (active || !self.shop_frame()) {
                 let fill = alpha(self.palette.control, open);
                 ui.rect(rect.x, rect.y, rect.w, rect.h, fill, 5.0);
             }
@@ -4479,16 +4212,6 @@ impl ModMenu {
                 self.set_clip(ui, None);
             }
             self.push(rect, hit);
-            if active && self.shop_frame() {
-                ui.rect(
-                    rect.x + 4.0,
-                    rect.y + rect.h + 1.5,
-                    rect.w - 8.0,
-                    1.0,
-                    self.palette.accent,
-                    0.5,
-                );
-            }
             x += rect.w + 8.0;
         }
 
@@ -4845,7 +4568,7 @@ impl ModMenu {
                     let (filter, label, glyph) = FILTERS[i];
                     let count = BUILTIN
                         .iter()
-                        .filter(|info| matches(info, filter, "", mods))
+                        .filter(|info| self.offers(info.id) && matches(info, filter, "", mods))
                         .count();
                     (Hit::Filter(i), label, glyph, self.filter == i, Some(count))
                 }
@@ -4854,14 +4577,6 @@ impl ModMenu {
             let hovered = self.is_hovered(hit);
             if active {
                 ui.rect(rect.x, rect.y, rect.w, rect.h, self.palette.control, 5.0);
-                ui.rect(
-                    rect.x,
-                    rect.y + 6.0,
-                    1.8,
-                    rect.h - 12.0,
-                    self.palette.accent,
-                    0.9,
-                );
             } else if hovered {
                 ui.rect(rect.x, rect.y, rect.w, rect.h, self.palette.card_hover, 5.0);
             }
@@ -4981,7 +4696,12 @@ impl ModMenu {
     }
 
     fn draw_mods(&mut self, ui: &mut Ui, body: Rect, mods: &Mods) {
-        let search = Rect::new(body.x, body.y, body.w - profiles::BAR_W - GAP, SEARCH_H);
+        let bar = if self.only.is_some() {
+            0.0
+        } else {
+            profiles::BAR_W + GAP
+        };
+        let search = Rect::new(body.x, body.y, body.w - bar, SEARCH_H);
         self.set_clip(ui, Some(search));
         self.draw_search(ui, search);
         self.set_clip(ui, None);
@@ -4991,7 +4711,9 @@ impl ModMenu {
             profiles::BAR_W,
             SEARCH_H,
         );
-        self.draw_profile_chip(ui, chip, mods);
+        if self.only.is_none() {
+            self.draw_profile_chip(ui, chip, mods);
+        }
 
         let chips_y = body.y + SEARCH_H + 5.0;
         let mut chip_x = body.x;
@@ -5016,7 +4738,7 @@ impl ModMenu {
         self.visible.clear();
         let filter = FILTERS[self.filter.min(FILTERS.len() - 1)].0;
         for (i, info) in BUILTIN.iter().enumerate() {
-            if matches(info, filter, &self.query, mods) {
+            if self.offers(info.id) && matches(info, filter, &self.query, mods) {
                 self.visible.push(i);
             }
         }
@@ -5095,7 +4817,7 @@ impl ModMenu {
             hint: "Have a code? Type it here",
             hovered: self.is_hovered(Hit::ClaimField),
             left: 6.0,
-            caret: !self.claim.is_empty(),
+            caret: self.store_field == StoreField::Code,
         }
         .draw(ui, field, &self.palette);
         self.set_clip(ui, None);
@@ -5104,7 +4826,8 @@ impl ModMenu {
         if busy {
             LABEL.centered(ui, button, "Wait", self.palette.muted);
         } else {
-            self.button(ui, button, Hit::ClaimSend, "Claim", true);
+            let main = !self.shop_frame() || !self.claim.is_empty();
+            self.button(ui, button, Hit::ClaimSend, "Redeem", main);
         }
         let (text, color) = match &state {
             Claim::Idle => ("", self.palette.muted),
@@ -5119,7 +4842,14 @@ impl ModMenu {
     }
 
     pub fn open_store_view(&mut self, view: StoreView) {
-        self.store_view = view;
+        self.enter_store(view);
+    }
+
+    pub fn scroll_mods_page(&mut self, page: usize) {
+        let step = CARD_H + GAP;
+        let rows = (self.grid_view / step).floor().max(1.0);
+        self.grid_scroll.by(page as f32 * rows * step);
+        self.grid_scroll.finish();
     }
 
     pub fn scroll_store_to_end(&mut self) {
@@ -6656,7 +6386,9 @@ impl ModMenu {
         self.editor_hover = hovered;
         for &(id, rect, scale) in &self.elements {
             let active = hovered == Some(id);
+            ui.swap_mc_font();
             hud_mods::draw_scaled(ui, id, &mods.config, &editing, rect, scale);
+            ui.swap_mc_font();
             let edge = if active {
                 self.palette.accent
             } else {
@@ -6747,10 +6479,12 @@ impl ModMenu {
         self.push(main, Hit::EditorMods);
         let draw_shop: fn(&mut Ui, (f32, f32), f32, Color) = shop_icon;
         let [_, (shop, _), (locker, _)] = editor_hub_buttons((w, h));
-        for (hit, side, draw) in [
+        let sides = [
             (Hit::Shop, shop, draw_shop),
             (Hit::Locker, locker, cosmetics_icon),
-        ] {
+        ];
+        let sides: &[_] = if self.only.is_some() { &[] } else { &sides };
+        for &(hit, side, draw) in sides {
             let hovered = self.is_hovered(hit);
             if hovered {
                 ui.rect(side.x, side.y, side.w, side.h, glass(0.42), round);
@@ -6888,7 +6622,9 @@ fn preview(ui: &mut Ui, well: Rect, info: &ModInfo, mods: &Mods, frame: &HudFram
     };
     if let Some(size) = hud_mods::element_size(info.id, &mods.config, &sample) {
         fitted(ui, well, size, 2.5, |ui, origin| {
+            ui.swap_mc_font();
             hud_mods::paint(ui, info.id, &mods.config, &sample, origin, size);
+            ui.swap_mc_font();
         });
     } else if let Some(size) = mod_preview::size(info.id) {
         fitted(ui, well, size, 4.0, |ui, origin| {
@@ -6961,19 +6697,32 @@ mod tests {
     use mako_world::Inventory;
 
     #[test]
-    fn november_mod_icons_draw_as_sprites() {
+    fn every_built_in_mod_has_a_pixel_icon() {
         let mut ui = Ui::new();
-        for id in [
-            mako_mods::ITEMS_2D,
-            mako_mods::ITEM_PHYSICS,
-            mako_mods::KILL_SOUNDS,
-            mako_mods::NAMETAG,
-            "action_bar",
-            mako_mods::CUSTOM_SKY,
-        ] {
+        for info in BUILTIN {
+            let png = icons::of(info.id).unwrap_or_else(|| panic!("{} has no icon", info.id));
+            let image = mako_assets::decode_png(png).unwrap();
+            assert_eq!((image.width, image.height), (96, 96), "{}", info.id);
             ui.begin(320, 180, 1.0);
-            mod_icon(&mut ui, id, (16.0, 16.0), 8.0, rgb(TEXT));
-            assert_eq!(ui.vertex_count(), 4, "{id}");
+            mod_icon(&mut ui, info.id, (16.0, 16.0), 8.0, rgb(TEXT));
+            assert_eq!(ui.vertex_count(), 4, "{}", info.id);
+        }
+    }
+
+    #[test]
+    fn brand_icon_pictures_have_the_size_in_their_name() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../brand/icons");
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|end| end != "svg") {
+                continue;
+            }
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            for size in [24, 48, 96, 256, 512] {
+                let png = std::fs::read(format!("{folder}/{name}-{size}.png")).unwrap();
+                let image = mako_assets::decode_png(&png).unwrap();
+                assert_eq!((image.width, image.height), (size, size), "{name}-{size}");
+            }
         }
     }
 
@@ -7137,6 +6886,100 @@ mod tests {
         assert_eq!(menu.pressed, Some(hit));
         menu.release(MouseButton::Left, &mut mods);
         assert_eq!(menu.pressed, None);
+    }
+
+    #[test]
+    fn a_screen_from_the_server_closes_the_1_21_11_menu_saved_and_lets_go_of_the_keys() {
+        use crate::v774_controls::Controls;
+        use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost, yield_to_screen};
+        use crate::v774_mod_menu_host::Host;
+
+        let fixture = Fixture::new();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("mods.json");
+        let mut mods = Mods::new(ModConfig::default(), Some(path.clone()));
+        mods.config.set_enabled(mako_mods::FPS, true);
+        let mut controls = Controls::new(&GameOptions::default());
+        let forward = GameOptions::default()
+            .keys
+            .get(crate::keybinds::Action::Forward);
+        controls.bind_changed(forward, true, false, Instant::now());
+        assert!(controls.input().forward);
+
+        let mut host = Host::new();
+        let screen = MenuScreen {
+            width: VIEW.width,
+            height: VIEW.height,
+            gui_scale: VIEW.gui_scale as f32,
+        };
+        host.open(screen);
+        let mut ui = Ui::new();
+        ui.begin(screen.width, screen.height, screen.gui_scale);
+        host.draw(&mut ui, screen, &mods, &fixture.frame());
+        let (_, rect, _) = *host
+            .menu
+            .elements
+            .iter()
+            .find(|(id, ..)| *id == mako_mods::FPS)
+            .expect("the FPS widget");
+        let g = screen.gui_scale;
+        let at = |dx: f32, dy: f32| MenuInput::Cursor {
+            x: (rect.x + rect.w / 2.0 + dx) * g,
+            y: (rect.y + rect.h / 2.0 + dy) * g,
+        };
+        let press = MenuInput::Button {
+            button: MouseButton::Left,
+            pressed: true,
+        };
+        for input in [at(0.0, 0.0), press, at(60.0, 40.0)] {
+            host.input(input, screen, false, false, &mut mods, &fixture.frame());
+        }
+
+        // The button is still down when the server's screen arrives.
+        assert!(yield_to_screen(&mut host, &mods, &mut controls));
+        assert!(!host.is_open());
+        assert!(!controls.input().forward);
+        let saved = ModConfig::load(&path).expect("mods.json");
+        assert!(saved.enabled(mako_mods::FPS));
+        assert!(saved.placement(mako_mods::FPS).is_some());
+        assert!(!yield_to_screen(&mut host, &mods, &mut controls));
+    }
+
+    #[test]
+    fn a_limited_menu_offers_only_its_mods_and_no_other_pages() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut config_on = |id| mods.config.set_enabled(id, true);
+        config_on(mako_mods::FPS);
+        config_on(mako_mods::CUSTOM_CROSSHAIR);
+        let mut menu = ModMenu::new();
+        menu.limit_to(crate::v774_mod_menu::has);
+        menu.open(Page::HudEditor);
+        draw(&mut menu, &mods, &fixture);
+        let has = |menu: &ModMenu, hit| menu.hits.iter().any(|&(_, h)| h == hit);
+        assert!(has(&menu, Hit::EditorMods));
+        assert!(!has(&menu, Hit::Shop) && !has(&menu, Hit::Locker));
+        assert!(menu.elements.iter().any(|(id, ..)| *id == mako_mods::FPS));
+        click(&mut menu, &mut mods, &fixture, Hit::EditorMods);
+        draw(&mut menu, &mods, &fixture);
+        assert!(has(&menu, Hit::TabMods));
+        for hit in [Hit::TabSettings, Hit::TabStore, Hit::TabPeakstone] {
+            assert!(!has(&menu, hit), "{hit:?}");
+        }
+        assert!(
+            menu.visible
+                .iter()
+                .all(|&i| crate::v774_mod_menu::has(BUILTIN[i].id))
+        );
+        assert_eq!(
+            menu.visible.len(),
+            BUILTIN
+                .iter()
+                .filter(|info| crate::v774_mod_menu::has(info.id))
+                .count()
+        );
+        assert!(menu.key(KeyCode::Escape, None, false, &mut mods).closed);
+        assert!(!menu.is_open());
     }
 
     #[test]
@@ -8458,7 +8301,7 @@ mod tests {
     }
 
     #[test]
-    fn a_store_row_opens_the_item_page_and_back_returns_home() {
+    fn a_store_row_opens_the_item_page_and_back_returns_where_it_was() {
         let fixture = Fixture::new();
         let mut mods = Mods::new(ModConfig::default(), None);
         let mut menu = ModMenu::new();
@@ -8474,10 +8317,47 @@ mod tests {
         draw(&mut menu, &mods, &fixture);
         assert!(menu.hits.iter().any(|&(_, hit)| hit == Hit::StoreBack));
         click(&mut menu, &mut mods, &fixture, Hit::StoreBack);
+        assert_eq!(menu.store_view, StoreView::Explore);
+        menu.key(KeyCode::Escape, None, false, &mut mods);
         assert_eq!(menu.store_view, StoreView::Home);
+        assert_eq!(menu.page, Page::Store);
         menu.open_store_view(StoreView::Coins);
         menu.show(Page::Store);
         assert_eq!(menu.store_view, StoreView::Home);
+    }
+
+    #[test]
+    fn typing_goes_to_the_store_search_once_it_is_clicked() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Store);
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::StoreTab(1));
+        draw(&mut menu, &mods, &fixture);
+        let cards = |menu: &ModMenu| {
+            menu.hits
+                .iter()
+                .filter(|(_, hit)| matches!(hit, Hit::StoreCard(_)))
+                .count()
+        };
+        assert!(cards(&menu) > 1);
+        click(&mut menu, &mut mods, &fixture, Hit::StoreSearch);
+        menu.key(KeyCode::KeyP, Some("PIZZA"), false, &mut mods);
+        assert!(menu.claim_text.is_empty());
+        draw(&mut menu, &mods, &fixture);
+        assert_eq!(cards(&menu), 1);
+        menu.key(KeyCode::KeyX, Some(" zzz"), false, &mut mods);
+        draw(&mut menu, &mods, &fixture);
+        assert_eq!(cards(&menu), 0);
+        menu.key(KeyCode::Escape, None, false, &mut mods);
+        assert_eq!(menu.store_view, StoreView::Explore);
+        draw(&mut menu, &mods, &fixture);
+        assert!(cards(&menu) > 1);
+        click(&mut menu, &mut mods, &fixture, Hit::ClaimField);
+        menu.key(KeyCode::KeyM, Some("MAKO"), false, &mut mods);
+        assert_eq!(menu.claim_text, "MAKO");
+        assert!(menu.store_search_text.is_empty());
     }
 
     #[test]
@@ -8856,6 +8736,27 @@ mod tests {
     }
 
     #[test]
+    fn the_locker_shows_hats_from_the_front() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Locker);
+        let capes = menu.locker_yaw;
+        // The stage turns slowly by itself between two frames.
+        let near = |yaw: f32, wanted: f32| (yaw - wanted).abs() < 1.0;
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::LockerTab(1));
+        assert!(near(menu.locker_yaw, capes - 180.0), "{}", menu.locker_yaw);
+        menu.locker_yaw += 40.0;
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::LockerTab(1));
+        assert!(near(menu.locker_yaw, capes - 140.0), "{}", menu.locker_yaw);
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::LockerTab(0));
+        assert!(near(menu.locker_yaw, capes), "{}", menu.locker_yaw);
+    }
+
+    #[test]
     fn dragging_the_locker_stage_turns_the_player() {
         let fixture = Fixture::new();
         let frame = fixture.frame();
@@ -8866,9 +8767,24 @@ mod tests {
         let (x, y) = center_of(&menu, Hit::LockerStage);
         menu.cursor(x, y, VIEW, &mut mods, &frame);
         menu.press(MouseButton::Left, VIEW, &mut mods, &frame);
-        let start = menu.locker_yaw;
+        let near_side = |yaw: f32| {
+            use mako_render::player_model::{InventoryLook, inventory_matrix, root_matrix};
+            let look = InventoryLook {
+                body_yaw: yaw,
+                head_yaw: 0.0,
+                head_pitch: 0.0,
+                tilt: 0.0,
+            };
+            inventory_matrix(0.0, 0.0, 1.0, look) * root_matrix(glam::Vec3::ZERO, yaw, false)
+        };
+        let before = near_side(menu.locker_yaw);
+        // The point of the model closest to the viewer, who looks from +z.
+        let grabbed = before
+            .inverse()
+            .transform_point3(before.w_axis.truncate() + glam::Vec3::Z);
         menu.cursor(x + 40.0, y, VIEW, &mut mods, &frame);
-        assert!(menu.locker_yaw > start);
+        let after = near_side(menu.locker_yaw);
+        assert!(after.transform_point3(grabbed).x > before.transform_point3(grabbed).x);
         let turned = menu.locker_yaw;
         menu.advance(Some(1.0));
         assert_eq!(menu.locker_yaw, turned);

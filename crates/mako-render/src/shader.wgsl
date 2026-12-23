@@ -96,6 +96,10 @@ fn rotate_uv(uv: vec2<f32>, rotation: u32) -> vec2<f32> {
 }
 
 fn face_shade(face: u32) -> f32 {
+    // The 1.21.11 Nether lights the top and the bottom of blocks alike.
+    if frame.extra.x < -0.5 && face != 2u && face != 3u && face != 4u && face != 5u {
+        return 0.9;
+    }
     switch face {
         case 1u: {
             return 0.5;
@@ -141,18 +145,24 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     let s_rg = select(s * (sun * 0.65 + 0.35), level_brightness(sky * frame.extra.w) * time * (sun * 0.65 + 0.35), modern);
     var warm = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
     if modern {
-        // The 1.21.11 torch tint measured on the real client: green 0.65 and blue 0.41 minus 0.14 per
-        // unit of the red, to a floor of 0.3, instead of the 1.8.9 curve that whitens faster.
-        warm = vec3<f32>(b, b * 0.65, b * max(0.41 - 0.14 * b, 0.3));
+        // The 1.21.11 torch tint measured on the real client: orange at low levels (green 0.65,
+        // blue 0.41 minus 0.14 per unit of the red), turning whiter from about level 10.
+        warm = vec3<f32>(b, b * max(0.52 + 0.43 * b, 0.65), b * max(0.41 - 0.14 * b, 0.2 + 0.51 * b));
     }
-    var c = clamp((vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+    var c = (vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03;
+    // 1.8.9 night vision scales the sum by its largest channel before anything is cut to 1
+    // (measured on the real client); 1.21.11 cuts first.
+    if frame.extra.w > 0.0 {
+        c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
     if frame.extra.x > 0.5 {
-        c = clamp(vec3<f32>(0.22, 0.28, 0.25) + c * 0.75, vec3<f32>(0.0), vec3<f32>(1.0));
+        c = clamp(vec3<f32>(0.22, 0.28, 0.25) + clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)) * 0.75, vec3<f32>(0.0), vec3<f32>(1.0));
     }
     if frame.extra.y > 0.0 {
         let peak = max(c.r, max(c.g, c.b));
-        c = clamp(mix(c, c / peak, frame.extra.y), vec3<f32>(0.0), vec3<f32>(1.0));
+        c = mix(c, c / peak, frame.extra.y);
     }
+    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     let inv = vec3<f32>(1.0) - c;
     let boosted = vec3<f32>(1.0) - inv * inv * inv * inv;
     c = mix(c, boosted, frame.light.y);
@@ -210,7 +220,9 @@ fn placed(packed: vec3<u32>, section_slot: u32, shift: vec3<f32>) -> VertexOutpu
     let shadow = (w2 >> 16u) & 7u;
     let model_shadow = shadow | (((w0 >> 27u) & 3u) << 3u);
     let modern = frame.extra.w > 0.0;
-    let occlusion = 1.0 - select(0.2 * f32(shadow), 0.025 * f32(model_shadow), face == 7u);
+    // Four occluders are 32 steps in 1.21.11, which the five bits carry as 31.
+    let steps = select(model_shadow, 32u, modern && model_shadow == 31u);
+    let occlusion = 1.0 - select(0.2 * f32(shadow), 0.025 * f32(steps), face == 7u);
     let tint_top = (w2 >> 31u) << 6u;
     let fraction = vec3<f32>(
         f32((w2 >> 19u) & 7u),

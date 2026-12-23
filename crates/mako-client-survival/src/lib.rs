@@ -6,6 +6,7 @@ pub mod block_ticks;
 mod entity_event;
 pub mod mobs;
 pub mod survival;
+pub mod table_books;
 
 pub use entity_event::EntityEvent;
 pub use mako_physics::JavaRandom;

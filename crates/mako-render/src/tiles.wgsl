@@ -59,8 +59,9 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     }
     if frame.extra.y > 0.0 {
         let peak = max(c.r, max(c.g, c.b));
-        c = clamp(mix(c, c / peak, frame.extra.y), vec3<f32>(0.0), vec3<f32>(1.0));
+        c = mix(c, c / peak, frame.extra.y);
     }
+    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     let inv = vec3<f32>(1.0) - c;
     let boosted = vec3<f32>(1.0) - inv * inv * inv * inv;
     c = mix(c, boosted, frame.light.y);

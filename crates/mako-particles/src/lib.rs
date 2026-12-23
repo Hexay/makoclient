@@ -75,6 +75,9 @@ pub struct Particle {
     pub full_bright: bool,
     pub light: [u8; 2],
     pub light_cell: [i32; 3],
+    /// How far the square is turned about the line of sight, radians, and a tick ago.
+    pub roll: f32,
+    pub prev_roll: f32,
 }
 
 /// The request kind of the smoke a 1.21.11 lava spark leaves.
@@ -124,6 +127,8 @@ impl Particle {
             full_bright: false,
             light: [15, 0],
             light_cell: [i32::MIN; 3],
+            roll: 0.0,
+            prev_roll: 0.0,
         }
     }
 
@@ -171,6 +176,10 @@ pub struct ParticleSystem {
     pub setting: Setting,
     /// How many cells tall the sprite sheet is (16 wide); 16 for the 1.8.9 sheet.
     pub sheet_rows: i32,
+    /// The first of the eight spark cells on a sheet that does not keep them at 160.
+    pub spark_cell: Option<i32>,
+    /// Firework sparks ignore the Particles option (1.21.11).
+    pub sparks_always: bool,
     boxes: Vec<Aabb>,
     requests: Vec<SpawnRequest>,
     emitters: Vec<Emitter>,
@@ -187,6 +196,8 @@ impl ParticleSystem {
             rng: Rng::new(seed),
             setting: Setting::All,
             sheet_rows: 16,
+            spark_cell: None,
+            sparks_always: false,
             boxes: Vec::with_capacity(16),
             requests: Vec::with_capacity(32),
             emitters: Vec::new(),
@@ -372,7 +383,15 @@ impl ParticleSystem {
             };
             let mut alpha = p.alpha;
             let (uv, layer) = match p.sprite {
-                Sprite::Sheet { cell } => (sheet_uv_rows(cell, self.sheet_rows), &mut batch.sheet),
+                Sprite::Sheet { mut cell } => {
+                    if let Some(first) = self.spark_cell
+                        && matches!(p.behaviour, Behaviour::Burst { .. })
+                    {
+                        let index = first + cell[1] * 16 + cell[0] - 160;
+                        cell = [index % 16, index / 16];
+                    }
+                    (sheet_uv_rows(cell, self.sheet_rows), &mut batch.sheet)
+                }
                 Sprite::Block { rect, .. } => (rect, &mut batch.blocks),
                 Sprite::Item { rect } => (rect, &mut batch.items),
                 Sprite::Footprint => {
@@ -381,6 +400,10 @@ impl ParticleSystem {
                     (FOOTPRINT_UV, &mut batch.footprints)
                 }
             };
+            let roll = p.prev_roll + (p.roll - p.prev_roll) * t as f32;
+            if roll != 0.0 && light[3] == 0 {
+                light = ParticleInstance::turned(light, roll);
+            }
             layer.push(ParticleInstance {
                 position,
                 half_size: 0.1 * p.scale,

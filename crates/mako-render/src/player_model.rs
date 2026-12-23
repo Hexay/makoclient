@@ -281,23 +281,29 @@ pub struct Face {
 /// The faces in the order in which the client draws them, which shows where they share a depth.
 pub fn box_faces(b: &SkinBox) -> [Face; 6] {
     let faces = faces_by_side(b);
-    [3, 2, 4, 5, 0, 1].map(|i: usize| faces[i])
+    DRAW_ORDER.map(|i| faces[i])
 }
+
+/// The indices of the sides in the order in which the client draws them.
+pub(crate) const DRAW_ORDER: [usize; 6] = [3, 2, 4, 5, 0, 1];
 
 /// North, south, west, east, the top and the bottom.
 pub(crate) fn faces_by_side(b: &SkinBox) -> [Face; 6] {
-    let lo = b.origin - Vec3::splat(b.inflate);
-    let hi = b.origin + b.size + Vec3::splat(b.inflate);
-    let mut faces = unmirrored_faces(lo, hi, b.uv, b.size);
-    if b.mirror {
-        for face in &mut faces {
-            face.uv.swap(0, 2);
-        }
-        let west = faces[2].uv;
-        faces[2].uv = faces[3].uv;
-        faces[3].uv = west;
-    }
-    faces
+    let points = box_points(b);
+    let uvs = box_uvs(b);
+    let normals = [
+        Vec3::NEG_Z,
+        Vec3::Z,
+        Vec3::NEG_X,
+        Vec3::X,
+        Vec3::NEG_Y,
+        Vec3::Y,
+    ];
+    std::array::from_fn(|i| Face {
+        corners: FACE_POINTS[i].map(|p| points[p]),
+        uv: uvs[i],
+        normal: normals[i],
+    })
 }
 
 /// The faces with the underside as the 1.21.11 client has drawn it so far.
@@ -308,44 +314,47 @@ pub fn box_faces_v774(b: &SkinBox) -> [Face; 6] {
     faces
 }
 
-fn unmirrored_faces(lo: Vec3, hi: Vec3, uv: [f32; 2], size: Vec3) -> [Face; 6] {
-    let (x0, y0, z0) = (lo.x, lo.y, lo.z);
-    let (x1, y1, z1) = (hi.x, hi.y, hi.z);
-    let [u, v] = uv;
-    let (w, h, d) = (size.x, size.y, size.z);
-    let p = Vec3::new;
-    [
-        Face {
-            corners: [p(x0, y0, z0), p(x1, y0, z0), p(x1, y1, z0), p(x0, y1, z0)],
-            uv: [u + d, v + d, u + d + w, v + d + h],
-            normal: Vec3::NEG_Z,
-        },
-        Face {
-            corners: [p(x1, y0, z1), p(x0, y0, z1), p(x0, y1, z1), p(x1, y1, z1)],
-            uv: [u + 2.0 * d + w, v + d, u + 2.0 * d + 2.0 * w, v + d + h],
-            normal: Vec3::Z,
-        },
-        Face {
-            corners: [p(x0, y0, z1), p(x0, y0, z0), p(x0, y1, z0), p(x0, y1, z1)],
-            uv: [u, v + d, u + d, v + d + h],
-            normal: Vec3::NEG_X,
-        },
-        Face {
-            corners: [p(x1, y0, z0), p(x1, y0, z1), p(x1, y1, z1), p(x1, y1, z0)],
-            uv: [u + d + w, v + d, u + 2.0 * d + w, v + d + h],
-            normal: Vec3::X,
-        },
-        Face {
-            corners: [p(x0, y0, z1), p(x1, y0, z1), p(x1, y0, z0), p(x0, y0, z0)],
-            uv: [u + d, v, u + d + w, v + d],
-            normal: Vec3::NEG_Y,
-        },
-        Face {
-            corners: [p(x0, y1, z0), p(x1, y1, z0), p(x1, y1, z1), p(x0, y1, z1)],
-            uv: [u + d + w, v + d, u + d + 2.0 * w, v],
-            normal: Vec3::Y,
-        },
-    ]
+/// The corners of each face as indices into `box_points`, in the order of `faces_by_side`.
+pub(crate) const FACE_POINTS: [[usize; 4]; 6] = [
+    [0, 1, 3, 2],
+    [5, 4, 6, 7],
+    [4, 0, 2, 6],
+    [1, 5, 7, 3],
+    [4, 5, 1, 0],
+    [2, 3, 7, 6],
+];
+
+/// The eight corners of a box; bits 0, 1 and 2 of the index pick the far side in x, y and z.
+pub(crate) fn box_points(b: &SkinBox) -> [Vec3; 8] {
+    let lo = b.origin - Vec3::splat(b.inflate);
+    let hi = b.origin + b.size + Vec3::splat(b.inflate);
+    std::array::from_fn(|i| {
+        Vec3::new(
+            if i & 1 == 0 { lo.x } else { hi.x },
+            if i & 2 == 0 { lo.y } else { hi.y },
+            if i & 4 == 0 { lo.z } else { hi.z },
+        )
+    })
+}
+
+pub(crate) fn box_uvs(b: &SkinBox) -> [[f32; 4]; 6] {
+    let [u, v] = b.uv;
+    let (w, h, d) = (b.size.x, b.size.y, b.size.z);
+    let mut uvs = [
+        [u + d, v + d, u + d + w, v + d + h],
+        [u + 2.0 * d + w, v + d, u + 2.0 * d + 2.0 * w, v + d + h],
+        [u, v + d, u + d, v + d + h],
+        [u + d + w, v + d, u + 2.0 * d + w, v + d + h],
+        [u + d, v, u + d + w, v + d],
+        [u + d + w, v + d, u + d + 2.0 * w, v],
+    ];
+    if b.mirror {
+        for uv in &mut uvs {
+            uv.swap(0, 2);
+        }
+        uvs.swap(2, 3);
+    }
+    uvs
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -721,12 +730,21 @@ pub fn entity_shade(normal: Vec3) -> f32 {
 
 /// The two lamps before the client cuts the lit colour off at white.
 pub fn entity_light(normal: Vec3) -> f32 {
+    entity_lights(normal).0
+}
+
+/// `entity_light` of a normal and of its opposite.
+pub(crate) fn entity_lights(normal: Vec3) -> (f32, f32) {
     let lights = [
         Vec3::new(0.2, 1.0, -0.7).normalize(),
         Vec3::new(-0.2, 1.0, 0.7).normalize(),
     ];
-    let diffuse: f32 = lights.iter().map(|l| normal.dot(*l).max(0.0)).sum();
-    LIGHT_AMBIENT + LIGHT_DIFFUSE * diffuse
+    let dots = lights.map(|l| normal.dot(l));
+    let light = |sign: f32| {
+        let diffuse: f32 = dots.iter().map(|d| (sign * d).max(0.0)).sum();
+        LIGHT_AMBIENT + LIGHT_DIFFUSE * diffuse
+    };
+    (light(1.0), light(-1.0))
 }
 
 #[cfg(test)]

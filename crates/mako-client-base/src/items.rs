@@ -135,7 +135,8 @@ fn flat_shine(ui: &mut Ui, x: f32, y: f32, layers: &[Layer]) {
 
 fn banner_color(damage: i16) -> u32 {
     let [r, g, b] = dye_color((damage & 15) as u8);
-    (((r * 255.0) as u32) << 16) | (((g * 255.0) as u32) << 8) | (b * 255.0) as u32
+    let byte = |channel: f32| (channel * 255.0).round() as u32;
+    (byte(r) << 16) | (byte(g) << 8) | byte(b)
 }
 
 pub fn potion_color(damage: i16) -> u32 {
