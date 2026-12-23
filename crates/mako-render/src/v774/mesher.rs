@@ -1555,12 +1555,12 @@ mod tests {
     #[test]
     fn floor_corners_darken_beside_walls_in_fifths() {
         let corners = floor_corners(1, &[[4, -62, 5]]);
-        assert_eq!(corners[&(false, false)], 2);
-        assert_eq!(corners[&(false, true)], 2);
+        assert_eq!(corners[&(false, false)], 2 * AO_TENTH);
+        assert_eq!(corners[&(false, true)], 2 * AO_TENTH);
         assert_eq!(corners[&(true, false)], 0);
         assert_eq!(
             floor_corners(1, &[[4, -62, 5], [4, -62, 4]])[&(false, false)],
-            4
+            4 * AO_TENTH
         );
     }
 
@@ -1568,13 +1568,13 @@ mod tests {
     fn a_diagonal_is_dropped_only_behind_walls_that_go_on_upwards() {
         // Two low walls: the open diagonal is still sampled.
         let low = [[4, -62, 5], [5, -62, 4]];
-        assert_eq!(floor_corners(1, &low)[&(false, false)], 4);
+        assert_eq!(floor_corners(1, &low)[&(false, false)], 4 * AO_TENTH);
         // Walls two high hide it, and the east cell of the face stands in: open here.
         let tall = [[4, -62, 5], [5, -62, 4], [4, -61, 5], [5, -61, 4]];
-        assert_eq!(floor_corners(1, &tall)[&(false, false)], 4);
+        assert_eq!(floor_corners(1, &tall)[&(false, false)], 4 * AO_TENTH);
         // With the east wall as one of the two, the stand-in is that wall.
         let east = [[6, -62, 5], [5, -62, 4], [6, -61, 5], [5, -61, 4]];
-        assert_eq!(floor_corners(1, &east)[&(true, false)], 6);
+        assert_eq!(floor_corners(1, &east)[&(true, false)], 6 * AO_TENTH);
     }
 
     #[test]

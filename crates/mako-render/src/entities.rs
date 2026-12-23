@@ -4770,8 +4770,8 @@ mod tests {
         let still = drawn(Some(replacing(false)), &headless(helmeted()));
         let moving = drawn(Some(halo(0.2)), &headless(helmeted()));
         assert!(moving.quad_count() > still.quad_count() + 12);
-        assert!(!moving.batches[Layer::Emissive as usize].vertices.is_empty());
-        assert!(still.batches[Layer::Emissive as usize].vertices.is_empty());
+        assert!(!moving.batches[Layer::Aura as usize].vertices.is_empty());
+        assert!(still.batches[Layer::Aura as usize].vertices.is_empty());
         assert!(same(
             &drawn(Some(halo(0.0)), &headless(helmeted())),
             &drawn(Some(halo(1.0)), &headless(helmeted()))
@@ -4780,7 +4780,7 @@ mod tests {
             &drawn(Some(halo(0.2)), &headless(helmeted())),
             &drawn(Some(halo(0.3)), &headless(helmeted()))
         ));
-        assert!(bare.batches[Layer::Emissive as usize].vertices.is_empty());
+        assert!(bare.batches[Layer::Aura as usize].vertices.is_empty());
     }
 
     #[test]
